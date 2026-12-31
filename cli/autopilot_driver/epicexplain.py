@@ -40,7 +40,9 @@ CHANGED_CHARS = 240  # characters of one changed line
 NOT_GIVEN = 'not given'  # the same words as in `data/design-format.md`
 NO_PART = 'The epic gives no text for this part.'
 NO_STORIES = 'The epic has no stories.'
-HEAD_PART = 'The title and the head table'
+HEAD_PART = 'The title and the text below it'
+CHANGE_NOTE = ('Each block shows the first changed lines of one part. A line with `-` is the old '
+               'text, and a line with `+` is the new text.')
 # decision lines that are no choice (the same filter as the final report)
 NOT_CHOICES = ('note', 'route', 'switch', 'wake', 'sending')
 SENTENCE_RE = re.compile(r'(?<=[.!?])\s+(?=[A-Z`*\[(0-9"])')
@@ -99,7 +101,11 @@ def section_line(lines, pattern):
 
 
 def link(rel, line, label):
-    return f'[{label}]({rel}:{line})' if line else label
+    """A link to a line of a file, or only the label with no line."""
+    where = f'{rel}:{line}'
+    if re.search(r'[ ()]', where):
+        where = f'<{where}>'
+    return f'[{label}]({where})' if line else label
 
 
 def count(number, word, words=None):
@@ -124,13 +130,22 @@ def whole(lines):
     return [*lines, ' ' * fence[1] + fence[0]] if fence else lines
 
 
-def part_spans(lines):
-    """{part of PARTS: (index of its heading, end, level)} of the parts that the epic has. The
+def moved(lines, level, under=2):
+    """The text of a section whose heading has this level, for a place below a heading of the level
+    under: each heading in it stays below that one."""
+    lines = list(lines)
+    for at, own, _words in design.headings(lines):
+        lines[at] = '#' * min(6, max(under + 1, own - level + under)) + lines[at].lstrip('#')
+    return whole(lines)
+
+
+def part_spans(lines, parts=PARTS):
+    """{name in parts: (index of its heading, end, level)} of the parts that the file has. The
     title is no part: `# Today's digest` is not the part Today."""
     heads = design.headings(lines)
     title = next((at for at, level, _words in heads if level == 1), None)
     spans = {}
-    for name, pattern in PARTS.items():
+    for name, pattern in parts.items():
         for at, level, words in heads:
             if at != title and re.match(pattern, design.plain_title(words)):
                 end = next((i for i, lvl, _ in heads if i > at and lvl <= level), len(lines))
@@ -139,25 +154,17 @@ def part_spans(lines):
     return spans
 
 
-def part_lines(lines, name):
-    """The full text of one part, for a place below a `##` heading; [] when the epic has none.
+def part_lines(lines, name, parts=PARTS):
+    """The full text of one part, for a place below a `##` heading; [] when the file has none.
 
     A part inside it (`### Non-goals` of the Goal) has its own place, so it is not in the text."""
-    spans = part_spans(lines)
+    spans = part_spans(lines, parts)
     if name not in spans:
         return []
-    start, end, base = spans.pop(name)
+    start, end, level = spans.pop(name)
     others = {n for at, stop, _level in spans.values() if start < at < end
               for n in range(at, stop)}
-    marks = {at: level for at, level, _words in design.headings(lines)}
-    out = []
-    for n in range(start + 1, end):
-        if n in marks:
-            level = min(6, max(3, marks[n] - base + 2))
-            out += [] if n in others else ['#' * level + lines[n].lstrip('#')]
-        elif n not in others:
-            out.append(lines[n])
-    return whole(out)
+    return moved([lines[n] for n in range(start + 1, end) if n not in others], level)
 
 
 def other_parts(lines, rel):
@@ -288,10 +295,11 @@ def flow_decisions(flow):
     return logged_choices(flow, lambda meta: meta.get('mode') in ('design', 'design-review'))
 
 
-def logged_choices(flow, wanted, skip=NOT_CHOICES):
+def logged_choices(flow, wanted, skip=NOT_CHOICES, own=lambda entry: True):
     """(time, what, by, why, others) of each line that is not of the user, oldest first, in the
     decision log of the flow and of each of its sessions whose session.json passes `wanted`.
     others: the options that the answer did not take, or None when the line has no options.
+    own: says which lines of the flow log count.
 
     skip: the kinds of a line that is no choice. A note shows its text, as the question that it
     can name is only its subject."""
@@ -303,7 +311,8 @@ def logged_choices(flow, wanted, skip=NOT_CHOICES):
     out = []
     for path in logs:
         for d in read_jsonl(path):
-            if d.get('by', 'user') == 'user' or d.get('kind') in skip:
+            if d.get('by', 'user') == 'user' or d.get('kind') in skip \
+                    or (path is logs[0] and not own(d)):
                 continue
             asked = d.get('question') if d.get('kind') != 'note' else None
             chosen = d.get('answer') if asked else None
@@ -314,9 +323,12 @@ def logged_choices(flow, wanted, skip=NOT_CHOICES):
     return sorted(out, key=lambda x: x[0])
 
 
-def choice_row(what, by, why):
-    """One row of a decision table."""
-    return '| ' + ' | '.join([cell(what), cell(by), cell(why or 'no reason given')]) + ' |'
+def choice_rows(choices):
+    """The table of the choices of `logged_choices`; [] for none."""
+    head = ['Decision', *(name for name, _pattern, _hint in design.COLUMNS['Decision log'])]
+    rows = [table_row([what, others or NOT_GIVEN, why or NOT_GIVEN, by])
+            for _t, what, by, why, others in choices]
+    return [table_row(head), '|---' * len(head) + '|', *rows] if rows else []
 
 
 def decision_lines(lines, flow):
@@ -325,20 +337,21 @@ def decision_lines(lines, flow):
     if not out:
         out = ['The epic names no decision made without the user.'
                if part_lines(lines, 'Decision log') else NO_PART]
-    rows = [table_row([what, others or NOT_GIVEN, why or NOT_GIVEN, by])
-            for _t, what, by, why, others in flow_decisions(flow)]
+    rows = choice_rows(flow_decisions(flow))
     if rows:
-        out += ['', 'The flow made these decisions during the design:', '',
-                table_row(['Decision', *(name for name, _p, _h in design.COLUMNS['Decision log'])]),
-                '|---|---|---|---|', *rows]
-    return out, number + len(rows)
+        out += ['', 'The flow made these decisions during the design:', '', *rows]
+    return out, number + len(rows[2:])
 
 
 # the changes since the text that the owner saw ---------------------------------------------------
 
 def seen_text(flow):
-    """The epic as the owner saw it last, or None. A lost copy comes back from the mirror first."""
-    path = common.flow_dir(flow) / SEEN
+    """The epic as the owner saw it last, or None."""
+    return kept_text(common.flow_dir(flow) / SEEN)
+
+
+def kept_text(path):
+    """The text of a kept copy, or None. A lost copy comes back from the mirror first."""
     if not path.exists():
         common.on_lost(path)
     try:
@@ -351,8 +364,9 @@ def named_parts(text):
     """{key: (name, its lines with text)} of each heading of the epic, with no story table and no
     line of marks only (`|---|---|`).
 
-    The key of a story is its id, and the key of another part is the path of its headings with no
-    numbers. So a new title of a story is a change of this story, and a new number is no change.
+    The key of a story or of a task of a plan is its id, and the key of another part is the path of
+    its headings with no numbers. So a new title of a story is a change of this story, and a new
+    number of a part is no change.
     No line has a secret: `excerpt` can cut the name of a secret and leave a part of its value."""
     lines = STORY_TABLE_RE.sub('', text.replace('\r\n', '\n'), count=1).split('\n')
     heads = design.headings(lines)
@@ -361,13 +375,15 @@ def named_parts(text):
     out, path = {}, []
     for (start, level, name), end in zip(starts, [*(h[0] for h in starts[1:]), len(lines)]):
         story = design.STEP_RE.match(lines[start]) if name else None
-        words = f'### {story.group(2).lower()}' if story else design.plain_title(name or '')
+        task = plancheck.TASK_HEADER_RE.match(lines[start]) if name else None
+        words = f'### {story.group(2).lower()}' if story else f'### task {task.group(1).lower()}' \
+            if task else design.plain_title(name or '')
         path = [step for step in path if step[0] < level] + [(level, words, name)]
         own = next((n for n, step in enumerate(path) if step[1].startswith('### ')), 0)
         key = tuple(words for _level, words, _name in path[own:])
         while key in out:  # a second heading with the same words
             key += ('',)
-        first = start if story or not name else start + 1  # the title of a story is a part of it
+        first = start if story or task or not name else start + 1  # their title is a part too
         out[key] = (' › '.join(one_line(n) for _l, _w, n in path[own:] if n) or HEAD_PART,
                     [ini.scrub(line.rstrip()) for line in lines[first:end]
                      if line.strip(' \t|:-')])
@@ -414,11 +430,11 @@ def change_lines(seen, text):
 
 # the text ---------------------------------------------------------------------------------------
 
-def render(flow, path, rel, data, limit, seen=None):
+def render(flow, path, rel, data, limit, seen=None, name='epic'):
     """The text of the explanation of the epic file path (bytes data).
 
     limit: the number of stories of the flow that run at the same time. seen: the epic as the
-    owner saw it last, or None.
+    owner saw it last, or None. name: what the last link opens.
     """
     text = data.decode('utf-8', errors='replace')
     lines = text.replace('\r\n', '\n').split('\n')
@@ -442,10 +458,9 @@ def render(flow, path, rel, data, limit, seen=None):
     if changed:
         out += [f"- **{count(changed, 'part')} changed** since the text that you saw.", '',
                 '## What changed since the text that you saw', '',
-                'Each block shows the first changed lines of one part. A line with `-` is the old '
-                'text, and a line with `+` is the new text.', *changes]
-    for name in ('Goal', 'Non-goals', 'Today', 'Target architecture'):
-        out += ['', f'## {name}', '', *(part_lines(lines, name) or [NO_PART])]
+                CHANGE_NOTE, *changes]
+    for part in ('Goal', 'Non-goals', 'Today', 'Target architecture'):
+        out += ['', f'## {part}', '', *(part_lines(lines, part) or [NO_PART])]
     out += ['', '## The stories']
     for step in steps:
         out += story_lines(step, rel)
@@ -459,7 +474,7 @@ def render(flow, path, rel, data, limit, seen=None):
     if others:
         out += ['', f"The epic also has these parts, which are not in this text: "
                     f"{', '.join(others)}."]
-    out += ['', f'[Read the full epic](<{path.as_posix()}>).', '']
+    out += ['', f'[Read the full {name}](<{path.as_posix()}>).', '']
     return '\n'.join(map(ini.scrub, out))  # line by line: a value ends at the end of its line
 
 

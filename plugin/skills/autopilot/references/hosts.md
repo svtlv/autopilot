@@ -270,8 +270,8 @@ a Markdown file. Include the file path and any arguments the task needs.
 
 If the host has no matching skill, use the applicable Autopilot reference.
 For an explanation and summary, write the compact report below. The
-conductor uses this format for plan and epic explanations it writes without
-a model ("Reports for the User" in `report.md`).
+conductor writes its plan and epic explanations with no model, and each one
+holds the full text for the user ("Reports for the User" in `report.md`).
 
    ````markdown
    # <plain title>

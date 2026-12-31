@@ -145,6 +145,14 @@ class Restore(MirrorRepo):
         path.unlink()
         self.assertEqual(epicexplain.seen_text(flow), '# The first revision\n')
 
+    def test_the_numbered_texts_of_the_plans_and_the_drafts_are_mirrored(self):
+        folder = common.flow_dir('flow-20261231-080000-abcd')
+        for name, wanted in (('plan-explain-2.md', True), ('plan-round-12.md', True),
+                             ('draft-explain-3.md', True), ('draft-explain-.md', False),
+                             ('draft-explain-3.md.lock', False)):
+            with self.subTest(name):
+                self.assertEqual(bool(mirror._locate(folder / name)), wanted)
+
     def test_a_bad_mirrored_record_stops_no_later_session(self):
         flow = self.new_flow()
         first = self.new_session(flow, '20260101-000000-run-aaaa')

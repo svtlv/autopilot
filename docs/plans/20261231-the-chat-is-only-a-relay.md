@@ -127,13 +127,13 @@ Test rule (c9), for each task and each review fix:
 - Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout)
 - Modify: `tests/test_autopilot_simple_explain.py`
 
-- [ ] Plan explanation: print the full Overview and Context, each task with its files and all its steps, the tests, and Post-Completion as actions of the owner.
-- [ ] Round 2 and later name the changes since the previous round.
-- [ ] Add one fixed sentence to the plan prompt: goal, non-goals, today, after, risks, and a diagram with a Note when it helps. Add it in `start_plan`, not in `plan_prompt`: `designsession.start_create` also uses `plan_prompt`.
-- [ ] Create `qexplain.py`: it writes `draft-explain-<n>.md` for an epic draft or a plan draft, with no model and with a link to the draft. Add the name to `mirror.NUMBERED`.
-- [ ] Add `qexplain.py` to the Code Layout diagram and table of `driver.md`.
-- [ ] Write tests: the plan parts; an epic draft; a plan draft; a draft with missing parts; a design prompt with no plan request.
-- [ ] Run the unit run and `python3 -m unittest tests.test_autopilot_conductor_simple`.
+- [x] Plan explanation: print the full Overview and Context, each task with its files and all its steps, the tests, and Post-Completion as actions of the owner.
+- [x] Round 2 and later name the changes since the previous round.
+- [x] Add one fixed sentence to the plan prompt: goal, non-goals, today, after, risks, and a diagram with a Note when it helps. Add it in `start_plan`, not in `plan_prompt`: `designsession.start_create` also uses `plan_prompt`.
+- [x] Create `qexplain.py`: it writes `draft-explain-<n>.md` for an epic draft or a plan draft, with no model and with a link to the draft. Add the name to `mirror.NUMBERED`.
+- [x] Add `qexplain.py` to the Code Layout diagram and table of `driver.md`.
+- [x] Write tests: the plan parts; an epic draft; a plan draft; a draft with missing parts; a design prompt with no plan request.
+- [x] Run the unit run and `python3 -m unittest tests.test_autopilot_conductor_simple`.
 
 ### Task 4: The question text holds the explanation of its revision
 

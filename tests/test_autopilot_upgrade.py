@@ -46,15 +46,16 @@ DRAFT = 'Accept the plan draft?'
 IDS = ((re.compile(r'flow-\d{8}-\d{6}-[0-9a-f]{4}'), '<flow>'),
        (re.compile(r'\d{8}-\d{6}-[a-z]+-[0-9a-f]{4}'), '<session>'),
        (re.compile(r'(?<=[/.][dq])\d+'), '<N>'),
-       (re.compile(r'(?<=plan-explain-)\d+'), '<N>'))
+       (re.compile(r'(?:(?<=plan-explain-)|(?<=plan-round-))\d+'), '<N>'))
 DATA_KEYS = ('handled', 'baseline', 'versions')  # their keys are data: `*` stands for each one
 
 FLOW, SESSION = 'flows/<flow>/', 'sessions/<session>/'
-# Each file name and each key of the first two tables is in the source of 2.2.1 too. The fixture has
-# none, because its flows never came to this point.
+# Each file name (but `plan-round`) and each key of the first two tables is in the source of 2.2.1
+# too. The fixture has none, because its flows never came to this point.
 NEW_FILES = {
     FLOW + 'watcher.json': 'the lease of `flow next` (driver.md)',
     FLOW + 'retry.json': 'the tries of a decision in the retry rule (driver.md)',
+    FLOW + 'plan-round-<N>.md': 'the plan of each round: the next one names its changes (driver.md)',
     FLOW + 'decisions/d<N>/starts.json': 'the counted starts of a decision (driver.md)',
     FLOW + 'seen.json': 'the cursor of `flow next` (driver.md)',
     FLOW + 'to-post.json': 'the update lines of `flow next` for the Stop hook (driver.md)',
