@@ -286,6 +286,7 @@ class Say(Case):
         for to, reason in ((f'{FLOW}/9', 'the parts of the flow flow-bus are 1, 2, design, epic, flow'),
                            ('gone/1', 'no flow has the id'), ('../x\n/1', 'unknown address'),
                            ('', 'unknown address'), (ME, 'your own address'),
+                           ('x' * 300 + '/1', 'unknown address'),
                            ('owner', 'post there')):
             with self.subTest(to):
                 self.assertIn(reason, self.refused(self.me.say('hello', to)))

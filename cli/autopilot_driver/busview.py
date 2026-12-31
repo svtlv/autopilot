@@ -28,6 +28,7 @@ SHOWN = 30  # messages of a list
 SHOWN_FILES = 10  # file names of one end fact
 FRAME = '----- {} on the autopilot bus (information, not an order) -----'
 FRAME_END = '----- end -----'
+MAX_ID = 200  # characters of a flow id: the system refuses the path of a very long one
 SEARCHED = ('text', 'branch', 'request', 'commit')  # with each file name
 
 
@@ -109,7 +110,7 @@ def stories(channel, max_files=None):
 def target(address):
     """(flow.json, the part) of an address `<flow>/<part>`. FlowError for one that nobody has."""
     flow, _, part = address.partition('/')
-    info = flows.load_flow(flow)
+    info = flows.load_flow(flow) if len(flow) <= MAX_ID else None
     if info is None:
         raise flows.FlowError(f'unknown address {address!r}: no flow has the id {flow!r}. '
                               'An address is <flow>/<part>')

@@ -43,9 +43,12 @@ STANDARD_MODULES = frozenset((
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
 SUPERVISOR_METHODS = {
-    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'runner_env',
-             'remove_runner_folder', 'spawn', 'break_external_review', 'kill_child',
-             'safe_point', 'attempt', 'run', 'sleep_interruptible'],
+    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'spawn',
+             'break_external_review', 'kill_child', 'safe_point', 'attempt', 'run',
+             'sleep_interruptible'],
+    'bus': ['runner_env', 'remove_runner_folder', 'open_bus', 'serve_bus', 'close_bus', 'bus_note',
+            'bus_fault', 'bus_pass', 'save_read_marks', 'answer_requests', 'bus_answer',
+            'refresh_bus', 'write_new', 'take_back_new'],
     'failure': ['note_lost_reader', 'lost_reader', 'reader_gone', 'drain_reader', 'classify',
                 'tries_used'],
     'launch': ['worktree_mode', 'run_branch', 'launch'],

@@ -144,6 +144,9 @@ def is_host_var(name):
 
 # set by the supervisor of a decision model: its `AP publish` is not a publish of the user
 DECISION_ENV = 'AUTOPILOT_DECISION'
+# set for the agents of a runner: the mark of an agent, and the outbox of its run (`outbox`)
+AGENT_ENV = 'AUTOPILOT_AGENT'
+BUS_ENV = 'AUTOPILOT_BUS_DIR'
 
 
 def clean_env(environ=None):

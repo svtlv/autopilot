@@ -230,3 +230,12 @@ class Outbox:
     def has(self, name):
         with self._opened() as folder:
             return folder.has(name)
+
+    def remove(self, name):
+        """Remove the file name of the outbox. False when it is gone: then somebody else took it."""
+        with self._opened() as folder:
+            try:
+                folder.remove(name)
+            except FileNotFoundError:
+                return False
+        return True

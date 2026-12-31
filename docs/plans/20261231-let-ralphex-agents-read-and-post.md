@@ -180,23 +180,25 @@
 - Modify: `cli/autopilot_driver/supervisor/core.py`, `__init__.py`
 - Create: `tests/test_autopilot_bus_agents.py`
 - Modify: `scripts/run_tests.py` (`INTEGRATION`), `tests/test_autopilot_layout.py` (`SUPERVISOR_METHODS`)
+- Modify: `cli/autopilot_driver/busagent.py` (digest, hook text, secrets of the output filter), `busview.py` (a limit for a flow id), `outbox.py` (`remove`), `hostenv.py` (the two variable names)
+- Modify: `tests/test_autopilot_outbox.py`, `tests/test_autopilot_busagent.py`
 
-- [ ] `supervisor/bus.py` holds `BusMixin`. Move `runner_env` and `remove_runner_folder` from `core.py` into it, so `core.py` stays below 600 lines.
-- [ ] Put all outbox work of the supervisor into `BusMixin`. Add it to `Supervisor` and to `supervisor/__init__.py`. List each moved and new method in `SUPERVISOR_METHODS`.
-- [ ] `runner_env` makes the outbox and sets `AUTOPILOT_BUS_DIR`. It always sets `AUTOPILOT_AGENT=1`, also with no outbox. With no outbox, it removes `AUTOPILOT_BUS_DIR`.
-- [ ] Serve the outbox in a separate thread, so that a slow bus never delays the run. The thread catches each error and writes one line to the supervisor log.
-- [ ] Also refuse a text that holds a secret of `self.secrets`, the list of the runner output filter.
-- [ ] Keep `who.txt` and `read.txt` current. `read.txt` holds the last 30 messages that the story can see.
-- [ ] Write `new` with the direct and owner messages that no `read` showed, as one `PostToolUse` answer. When the file is gone, its messages count as shown.
-- [ ] With no read mark, `new` takes only messages since the start of the story, 30 at most. The live record gives this time (`started`), else the start of the session.
-- [ ] Do not move the read mark when you write the answer. Keep the next mark, and save it only when the answer file is gone. An answer that stays moves no mark.
-- [ ] Check for gone answer files before each new request, and at the last read before you remove the folder.
-- [ ] `remove_runner_folder` stops the thread and reads the outbox a last time. A busy lock ends this pass.
-- [ ] Test (integration): two real supervisors with fake runners. Each one finds `autopilot-bus` and `AUTOPILOT_BUS_DIR` in its environment, and they read the messages of each other.
-- [ ] Test: a message with an instruction causes no driver action, and a secret does not reach the bus log or the supervisor log.
-- [ ] Test: the command times out after the supervisor took its `read`. The mark does not move, and the next `read` shows the direct message.
-- [ ] Test: a request that waits at the end of the run is posted. A bus folder that is a file changes no result of the run.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot tests.test_autopilot_mirror tests.test_autopilot_v2 tests.test_autopilot_bus_agents`. All tests must pass before Task 5.
+- [x] `supervisor/bus.py` holds `BusMixin`. Move `runner_env` and `remove_runner_folder` from `core.py` into it, so `core.py` stays below 600 lines.
+- [x] Put all outbox work of the supervisor into `BusMixin`. Add it to `Supervisor` and to `supervisor/__init__.py`. List each moved and new method in `SUPERVISOR_METHODS`.
+- [x] `runner_env` makes the outbox and sets `AUTOPILOT_BUS_DIR`. It always sets `AUTOPILOT_AGENT=1`, also with no outbox. With no outbox, it removes `AUTOPILOT_BUS_DIR`.
+- [x] Serve the outbox in a separate thread, so that a slow bus never delays the run. The thread catches each error and writes one line to the supervisor log.
+- [x] Also refuse a text that holds a secret of `self.secrets`, the list of the runner output filter.
+- [x] Keep `who.txt` and `read.txt` current. `read.txt` holds the last 30 messages that the story can see.
+- [x] Write `new` with the direct and owner messages that no `read` showed, as one `PostToolUse` answer. When the file is gone, its messages count as shown.
+- [x] With no read mark, `new` takes only messages since the start of the story, 30 at most. The live record gives this time (`started`), else the start of the session.
+- [x] Do not move the read mark when you write the answer. Keep the next mark, and save it only when the answer file is gone. An answer that stays moves no mark.
+- [x] Check for gone answer files before each new request, and at the last read before you remove the folder.
+- [x] `remove_runner_folder` stops the thread and reads the outbox a last time. A busy lock ends this pass.
+- [x] Test (integration): two real supervisors with fake runners. Each one finds `autopilot-bus` and `AUTOPILOT_BUS_DIR` in its environment, and they read the messages of each other.
+- [x] Test: a message with an instruction causes no driver action, and a secret does not reach the bus log or the supervisor log.
+- [x] Test: the command times out after the supervisor took its `read`. The mark does not move, and the next `read` shows the direct message.
+- [x] Test: a request that waits at the end of the run is posted. A bus folder that is a file changes no result of the run.
+- [x] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot tests.test_autopilot_mirror tests.test_autopilot_v2 tests.test_autopilot_bus_agents`. All tests must pass before Task 5.
 
 ### Task 5: Add the rules and protect the owner post
 

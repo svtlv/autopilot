@@ -113,6 +113,8 @@ class Exchange(Posix):
         self.box.write(outbox.NEW, 'two \ud800')  # a text that UTF-8 cannot hold
         self.assertTrue(self.box.has(outbox.NEW))
         self.assertEqual(files(self.path), {'req': None, 'ans': None, 'new': b'two ?'})
+        self.assertEqual([self.box.remove(outbox.NEW) for _ in range(2)], [True, False])
+        self.assertEqual(files(self.path), {'req': None, 'ans': None})
 
     def test_the_folders_can_be_there(self):
         rid = self.ask()
@@ -219,6 +221,12 @@ class BadTargets(Posix):
         for path in (self.ans / f'{rid}.json', self.path / 'who.txt', self.path / 'new'):
             self.assertTrue(stat.S_ISREG(os.lstat(path).st_mode))
         self.assertEqual((self.path / 'read.txt').read_text(), 'the digest')
+
+    def test_the_removal_of_a_link_keeps_its_target(self):
+        self.link(self.path / 'new', self.outside / 'file.txt')
+        self.assertTrue(self.box.remove(outbox.NEW))
+        self.assertFalse(os.path.lexists(self.path / 'new'))
+        self.nothing_outside()
 
     def test_a_target_that_is_a_folder_is_an_error_and_no_temporary_file_stays(self):
         (self.path / 'who.txt').mkdir()

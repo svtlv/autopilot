@@ -4,6 +4,7 @@
     search ──────► the log ─► a match? ────────────► 30 lines and 8,000 characters, the newest first
     who ─────────► the live stories of the own repository
     say [to] ────► text, address, secret filter ─► busstore.post, the limits under `bus.lock`
+    digest, hook ► messages that the caller keeps ► what an agent gets that sends no command
 
 Note: the supervisor of a run calls this module for its agent. So the author and the channel come from
 the session, and no text of the agent can choose them. Each answer is one text for the agent. It
@@ -14,6 +15,8 @@ starts with the own address, and the rest is in the frame "information, not an o
 - `read` shows the messages of the own repository, and the direct ones to the own story from each
   repository. It shows no own message and no stage fact. A direct message comes before the other ones.
 - `read` saves no mark: the caller does it with `save`, when the agent has the answer.
+- `hook` gives the direct messages and the ones of the owner to the channel. They stay new for `read`:
+  nobody knows if the hook could show them.
 - The limits count the kinds `message` and `direct` only, because a fact of the driver has the same
   author. They are read from the log, so a new supervisor does not start them again.
 - A refusal is an answer too, and it says to go on with the work. An OSError (also
@@ -26,10 +29,12 @@ shows old messages again. A session with no `flow.json` keeps it in memory.
     t       each message before this time is read
     ids     the read messages from this time on
 
-Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `conductrec`, `flows`, `simplestory` and
-`termtext`.
+Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `conductrec`, `flows`, `notify`,
+`simplestory` and `termtext`. `supervisor.bus` imports it.
 """
-from . import busfacts, busstore, busview, common, conductrec, flows, simplestory
+import json
+
+from . import busfacts, busstore, busview, common, conductrec, flows, notify, simplestory
 from .busview import SHOWN
 from .termtext import brief, count, plain
 
@@ -38,7 +43,7 @@ MAX_CHARS = 500  # of one message
 HOUR_S = 3600  # the time of the two limits below
 MAX_POSTS = 20  # messages of one story, the direct ones too
 MAX_DIRECT = 6  # direct messages between two stories, in both directions
-SEARCH_CHARS = 8000  # of one search answer
+SEARCH_CHARS = 8000  # of one search answer. Also of one hook answer: Claude Code shows 10,000
 REST_CHARS = 1000  # of them, for the address, the frame and the last line
 WHO_FILES = 30  # file names of one live story
 GO_ON = 'Go on with your work.'
@@ -60,6 +65,15 @@ def _is_read(mark, message):
 
 def _is_stage(message):
     return message['kind'] == busstore.FACT and message.get('fact') == busfacts.STAGE
+
+
+def _short_lines(messages, search=''):
+    """The lines of the first messages, as many as one short answer can hold."""
+    room = SEARCH_CHARS - REST_CHARS
+    lines = [brief(busview.line(message, search), room) for message in messages[:SHOWN]]
+    while sum(len(line) + 1 for line in lines) > room + 1:
+        lines.pop()
+    return lines
 
 
 class Agent:
@@ -154,10 +168,7 @@ class Agent:
         found = [message for message in busstore.read()[0]
                  if (everywhere or message['channel'] == self.channel)
                  and not _is_stage(message) and busview.matches(message, text)][::-1]
-        room = SEARCH_CHARS - REST_CHARS
-        lines = [brief(busview.line(message, text), room) for message in found[:SHOWN]]
-        while sum(len(line) + 1 for line in lines) > room + 1:
-            lines.pop()
+        lines = _short_lines(found, text)
         if len(found) > len(lines):
             more = count(len(found) - len(lines), 'more message')
             lines.append(f'Not shown: {more} with this text. Search for a longer text to find fewer.')
@@ -168,17 +179,48 @@ class Agent:
         blocks = busview.stories(self.channel, WHO_FILES)
         return self._answer('live stories', ['\n\n'.join(blocks) or 'No story is live.'])
 
+    # what an agent gets that sends no command
+
+    def digest(self, messages):
+        """The answer with messages, for an agent that cannot send a `read`."""
+        return self._answer('last messages', [busview.line(m) for m in messages] or ['No message.'])
+
+    def is_urgent(self, message):
+        """True for a message of `sees` that the hook shows."""
+        return self.is_direct(message) or (message['author'] == busview.OWNER
+                                           and message['kind'] == busstore.MESSAGE)
+
+    def unread(self, messages, since):
+        """The messages that no `read` showed. With no read mark, only the ones after the start of the
+        story: its live record gives this time, else it is since."""
+        mark = self.mark()
+        if mark:
+            return [message for message in messages if not _is_read(mark, message)]
+        for record in busstore.live():
+            if (record['flow'], record['story']) == (self.flow, self.part):
+                started = record.get('started')
+                since = started if isinstance(started, (int, float)) else since
+        return [message for message in messages if message['t'] >= since]
+
+    def hook(self, messages):
+        """(the output of a `PostToolUse` hook that shows the first messages, these messages)."""
+        lines = _short_lines(messages)
+        text = self._answer('new messages for you', lines)
+        return json.dumps({'hookSpecificOutput': {
+            'hookEventName': 'PostToolUse', 'additionalContext': text}}), messages[:len(lines)]
+
     # the posts
 
-    def say(self, text, to=None):
-        """Post text to the own channel, or to the address to. The answer says if it went out."""
+    def say(self, text, to=None, hidden=()):
+        """Post text to the own channel, or to the address to. The answer says if it went out. hidden:
+        more secret values that no message can hold."""
         try:
-            lines = self._say(text.strip(), to)
+            lines = self._say(text.strip(), to, hidden)
         except (Refused, flows.FlowError, busstore.SecretRefused) as exc:
             lines = [f'Not posted: {plain(exc)}. {GO_ON}']
         return self._answer('your message', lines)
 
-    def _say(self, text, to):
+    def _say(self, text, to, hidden):
         if not text:
             raise Refused('the message has no text')
         if len(text) > MAX_CHARS:
@@ -189,6 +231,8 @@ class Agent:
             raise Refused('the owner has no address. The owner reads the channel, so post there')
         if found := busstore.secret_class(text, self.repo):  # `post` knows the ones of one repository
             raise busstore.SecretRefused(found)
+        if notify.LogFilter(hidden).feed(text, final=True) != text:
+            raise busstore.SecretRefused('secret-value')
         message = {'author': self.address, 'text': text}
         if to is None:
             ended, repo = None, self.repo

@@ -1,15 +1,13 @@
 """The supervisor's state, the runner process and the restart loop."""
 import os
-import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 
-from .. import common, decidelaunch, hostenv, notify, resumematch, retry
+from .. import common, decidelaunch, notify, resumematch, retry
 from ..patterns import CLAUDE_DOWN_RE, CODEX_DOWN_RE, WARNING_HOLD_S
 from ..common import (
     append_jsonl, clean_line, command_kwargs, log_decision, now, PROGRESS_S, read_json,
@@ -21,7 +19,7 @@ from ..events import model_setup
 from ..flows import launch_problem
 from ..gate import config_paths
 from ..sessionlaunch import register_lock
-from ..sessions import ENDED, runner_of, write_shims
+from ..sessions import ENDED, runner_of
 from ..uncommitted import RESUME_LOST
 from ..watch import tail_run, WAIT_QUIET
 from .launch import LaunchMixin, ResumeBlocked
@@ -71,7 +69,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.failed_sends = set()  # (prompt id, qid) of answers whose write failed, logged once
         self.claim_read = None  # (prompt id, time): the last queue read of a prompt
         self.proc = None
-        self.run_tmp = None     # the temp folder of the runner: its shims and its state root
+        self.run_tmp = None     # the temp folder of the runner: its shims, state root and outbox
+        self.bus, self.bus_faults = None, set()  # bus.py: the served outbox, the reported problems
         self.secrets = set()    # notification secrets of all attempts, never saved (spawn)
         self.last_draft = None  # output offset of the draft whose copies were last written
         self.created_document = None  # result path that the runner reported in this attempt
@@ -168,30 +167,6 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
             self.state['seq'] = self.state['last_seq'] = seq
             self.state['events'] = (self.state['events'] + [ev])[-40:]
             self.save()
-
-    def runner_env(self):
-        """The environment of the runner: no host session variable, and no path of the real
-        state folder or session, so no command of a task can reach them by a variable.
-
-        AUTOPILOT_STATE_DIR names a throwaway folder (unset would give the live default). The
-        shims are beside it and are written again for each attempt.
-        """
-        env = hostenv.clean_env()
-        if self.run_tmp is None:
-            self.run_tmp = Path(tempfile.mkdtemp(prefix='autopilot-run-'))
-        bindir = write_shims(self.sdir, self.run_tmp / 'bin')
-        env['PATH'] = str(bindir) + os.pathsep + env.get('PATH', '')
-        env['AUTOPILOT_STATE_DIR'] = str(common.make_dirs(self.run_tmp / 'state'))
-        # a driver command of a task never reads or writes the mirror of a real repository
-        env['AUTOPILOT_MIRROR_FENCE'] = str(self.run_tmp)
-        env.pop('AUTOPILOT_SESSION', None)
-        return env
-
-    def remove_runner_folder(self):
-        """Remove the temp folder that runner_env made: the last step of the supervisor."""
-        if self.run_tmp is not None:
-            shutil.rmtree(self.run_tmp, ignore_errors=True)
-            self.run_tmp = None
 
     def spawn(self):
         # no host session variable reaches the runner or its nested claude/codex children
