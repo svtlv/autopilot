@@ -160,20 +160,19 @@ class Chat:
         self.case.fail(f'the flow {flow} did not ask {question!r}: {flows.flow_questions(flow)}')
 
 
-class TwoFlows(simple.ScenarioCase):
-    runner, wait_s = RUNNER, 300  # for one wait: a busy machine needs time for its processes
+class FlowsCase(simple.ScenarioCase):
+    """More than one flow in one repository, also at the same time, on a host that merges a request.
+    test_autopilot_bus_scenario uses it too."""
+
+    wait_s = 300  # for one wait: a busy machine needs time for its processes
 
     def setUp(self):
         super().setUp()
         base = Path(self.tmp.name)
         request_tool(base / 'bin', 'gh', HOST)
         self.env.update(FAKE_REMOTE=str(self.remote), FAKE_CI_CALLS=str(base / 'ci.jsonl'),
-                        AUTOPILOT_CI_POLL_S='0', FAKE_NO_QUESTION='1')
-        self.chat, self.pids = Chat(self), {}  # {flow: the pid of its conductor}
-
-    def begin(self, kind, task):
-        flow, self.pids[flow] = self.chat.start(kind, task)
-        return flow
+                        AUTOPILOT_CI_POLL_S='0')
+        self.pids = {}  # {flow: the pid of its conductor}
 
     def on(self, flow):
         """The helpers of the fixture read this flow now."""
@@ -195,17 +194,6 @@ class TwoFlows(simple.ScenarioCase):
         self.assertEqual((info['state'], info['result']), (flows.DONE, flowdone.COMPLETE))
         return (info['epic'] if info['kind'] == 'complex' else info['publish'])['pr']
 
-    def assert_shown(self, flow, question):
-        """The user got the full explanation, and then the question with its context."""
-        explained, line, form = self.chat.shown[flow, question][1].partition('\n\n---\n\nQuestion ')
-        self.assertTrue(line)
-        for part in EXPLAINED[question]:
-            with self.subTest(question=question, part=part):
-                self.assertIn(part, explained)
-        options = re.findall(r'^  \d\. .+\n     Effect: .+\.$', form, re.M)
-        self.assertEqual(len(options), len(re.findall(r'^  \d\. ', form, re.M)))
-        self.assertGreater(len(options), 1)
-
     def merge(self, *requests):
         """The owner merges these requests on the host, one after the other."""
         path, clone = Path(self.env['FAKE_PR_STATE']), Path(self.tmp.name) / 'owner'
@@ -218,6 +206,30 @@ class TwoFlows(simple.ScenarioCase):
             row['state'] = 'merged'
         git(clone, 'push', '-q', 'origin', self.branch)
         path.write_text(json.dumps(rows), encoding='utf-8')
+
+
+class TwoFlows(FlowsCase):
+    runner = RUNNER
+
+    def setUp(self):
+        super().setUp()
+        self.env['FAKE_NO_QUESTION'] = '1'
+        self.chat = Chat(self)
+
+    def begin(self, kind, task):
+        flow, self.pids[flow] = self.chat.start(kind, task)
+        return flow
+
+    def assert_shown(self, flow, question):
+        """The user got the full explanation, and then the question with its context."""
+        explained, line, form = self.chat.shown[flow, question][1].partition('\n\n---\n\nQuestion ')
+        self.assertTrue(line)
+        for part in EXPLAINED[question]:
+            with self.subTest(question=question, part=part):
+                self.assertIn(part, explained)
+        options = re.findall(r'^  \d\. .+\n     Effect: .+\.$', form, re.M)
+        self.assertEqual(len(options), len(re.findall(r'^  \d\. ', form, re.M)))
+        self.assertGreater(len(options), 1)
 
     def started(self):
         """What started for the flows: the sessions, the conductors, the runners and the models."""

@@ -177,16 +177,16 @@ AP bus (catch-up)┘          │                             bus/live/*.json  �
 
 **Files:**
 - Create: `tests/test_autopilot_bus_scenario.py`
-- Modify: `scripts/run_tests.py`
+- Modify: `scripts/run_tests.py`, `tests/test_autopilot_relay_scenario.py` (the helpers of more than one flow are in the base class `FlowsCase`)
 
-- [ ] Add an INTEGRATION test on `ScenarioCase` of the SIMPLE scenario, with a real conductor and fake tools. It ends two flows.
-- [ ] Good bus: `AP bus --search <file>` names the story, branch, request and commit of each flow. `say` and `say --to` show in `AP bus`.
-- [ ] While a flow waits on a question, `AP bus who` names its story with stage, branch and files. After the end, it names no story of the flow.
-- [ ] Read-only bus folder (`[bus] dir` points to a folder of the test with mode 0500; skip for root and Windows): two flows end `done`, and `doctor` reports the write problem. Give the folder its write mode back at the end of the test.
-- [ ] Bus that cannot be made (`[bus] dir` points to a file): two flows end `done`, and `doctor` reports the problem. This case also runs on Windows and as root.
-- [ ] Add a damaged line: the next lines show, and `doctor` reports it.
-- [ ] A test proves that the flow clean-up leaves the bus folder as it is.
-- [ ] Run `python3 -m unittest tests.test_autopilot_bus_scenario`: it must pass before task 6.
+- [x] Add an INTEGRATION test on `ScenarioCase` of the SIMPLE scenario, with a real conductor and fake tools. It ends two flows.
+- [x] Good bus: `AP bus --search <file>` names the story, branch, request and commit of each flow. `say` and `say --to` show in `AP bus`.
+- [x] While a flow waits on a question, `AP bus who` names its story with stage, branch and files. After the end, it names no story of the flow.
+- [x] Read-only bus folder (`[bus] dir` points to a folder of the test with mode 0500; skip for root and Windows): two flows end `done`, and `doctor` reports the write problem. Give the folder its write mode back at the end of the test.
+- [x] Bus that cannot be made (`[bus] dir` points to a file): two flows end `done`, and `doctor` reports the problem. This case also runs on Windows and as root.
+- [x] Add a damaged line: the next lines show, and `doctor` reports it.
+- [x] A test proves that the flow clean-up leaves the bus folder as it is.
+- [x] Run `python3 -m unittest tests.test_autopilot_bus_scenario`: it must pass before task 6.
 
 ### Task 6: Verify acceptance criteria
 
