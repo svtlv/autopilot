@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot" or "$aut
 argument-hint: "[task description | path to an existing plan file] [-- extra runner flags]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.24.0"
+  version: "2.25.0"
 ---
 
 # Autopilot
@@ -61,6 +61,11 @@ absolute path that it prints (quote it): run that path directly, and do not run 
 again. On any other exit code, show the message that the finder printed on stderr, and stop.
 When the CLI fails with a Python error (for example a `SyntaxError` or a missing
 standard-library name), tell the user to update Python to the latest stable version.
+
+The finder has one more command: `python3 <skill-dir>/../../scripts/find_cli.py plugin`,
+with the same `<skill-dir>`. The setup gate runs it
+("Run the Check" in `preflight.md`). It needs no CLI and looks for none, so `where` stays the
+only CLI lookup.
 
 ## Working Unattended
 

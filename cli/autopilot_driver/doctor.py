@@ -16,8 +16,7 @@ from .ini import (cli_config_paths, ini_active, is_false, merged, read_lines, re
 from .timing import autopilot_config_paths, load_policy, max_active, EPIC_SECTION, POLICY
 from .templates import OBSOLETE_SECTIONS
 from .docsconfig import claude_docs, doc_drift, parse_wrapper
-from .updates import (install_via, latest_versions, pending_updates, runner_version, skip_updates,
-                      tool_info)
+from .updates import report as update_report, runner_version, tool_info, update_fix
 from .capabilities import (codex_routed, review_capability, review_resume, router_catalog,
                            runner_has_design, runner_has_plan_review, sandbox_advice,
                            spec_mode, spec_problems)
@@ -401,8 +400,7 @@ def setup_state(repo, cfg, info, covered, agent_lines, item_names, cli_args=(), 
     optional = [gate.item(item_names.get(text, 'advice'), text, item_fixes.get(text, gate.SETUP))
                 for text in info['setup_incomplete'] if text not in covered]
     optional += [gate.item(f"update:{update['tool']}", f"{update['tool']} {update['installed']} "
-                           f"has a newer release: {update['latest']}",
-                           'upgrade it: `autopilot tools` shows the install command')
+                           f"has a newer release: {update['latest']}", update_fix(update))
                  for update in info.get('updates', [])]
     optional += gate.change_items(repo, gate.router_needed(repo, cfg), cli_args)[1]
     host_clis = gate.host_cli_items(rows)
@@ -481,23 +479,7 @@ def cmd_doctor(args):
         'local_exists': bool(repo) and rpaths[1].exists(),
         **classifier.state(repo),
     }
-    for key in ('cli', 'router'):
-        if info[key]['path']:
-            info[key]['via'] = install_via(info[key]['path'])
-    if args.latest or args.updates or args.skip_updates:
-        if info['host']['network_disabled'] and not args.latest:
-            info['updates_check'] = 'offline'
-        else:
-            latest, how, skipped = latest_versions(force=args.latest)
-            info['updates_check'] = how if any(latest.values()) or how == 'off' else 'offline'
-            if how != 'off':
-                info['latest'] = latest
-            updates = pending_updates(info, latest)
-            if args.skip_updates:
-                skip_updates(updates)
-                skipped = {u['tool']: u['latest'] for u in updates}
-            info['updates'] = [u for u in updates if skipped.get(u['tool']) != u['latest']]
-            info['updates_skipped'] = [u for u in updates if skipped.get(u['tool']) == u['latest']]
+    update_report(info, args)
     routed = gate.router_needed(repo, cfg)
     # the config changes of a new tool version; the gate below reads them from the record
     configchanges.detect(repo, routed, configchanges.config_files(repo, cpaths))
@@ -581,6 +563,10 @@ def cmd_doctor(args):
                             item_fixes))
     sessions = [s for s in list_sessions(repo) if s['alive']] if repo else []
     info['active_sessions'] = sessions
+    # of all repositories: an upgrade of the CLI changes the files of each running flow
+    info['active_sessions_all'] = [  # no target: another repository's text stays out of the chat
+        {key: s[key] for key in ('session', 'kind', 'status')}
+        for s in list_sessions(all_repos=True) if s['alive']]
     info['supervisor_launch'] = {'preferred': jobs.preferred_method(), 'note': LAUNCH_NOTE}
     info['sessions'] = active_launches(sessions)
     info['sleep_guard'] = sleep_guard_report(info['sessions'])

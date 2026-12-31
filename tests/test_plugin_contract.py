@@ -272,10 +272,11 @@ CONTRACT = {
     ('design', 'review'): parse(f'{LIVE}: starts the design review of the runner'),
     ('design', 'step'): parse('sets the state of a story of a flow: the conductor owns it',
                               ['--flow', '--state']),
-    ('doctor',): run(['--json', '--latest', '--repo-tools', '--setup', '--skip-updates',
+    ('doctor',): run(['--json', '--latest', '--plugin-host', '--plugin-marketplace',
+                      '--plugin-version', '--repo-tools', '--setup', '--skip-updates',
                       '--updates'], **{'': [
         'host', 'os', 'python', 'cli', 'router', 'tools', 'repo', 'docs_layout', 'setup_gate',
-        'setup_case', 'state_dir']}),
+        'setup_case', 'state_dir', 'autopilot', 'active_sessions', 'active_sessions_all']}),
     ('extend',): run(['--by', '--never', '--prompt'], **{'': ['ok', 'auto_answer_in_s']}),
     ('flow', 'cleanup'): parse(
         f'{LIVE}: reads the final request on the host and removes the merged worktrees and branches',

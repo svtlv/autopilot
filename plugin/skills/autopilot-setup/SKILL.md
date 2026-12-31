@@ -4,7 +4,7 @@ description: This skill should be used when the user runs "/autopilot-setup" or 
 argument-hint: "[tools | key | repo | reconfigure] (default: check the setup, then ask)"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion
 metadata:
-  version: "2.24.0"
+  version: "2.25.0"
 ---
 
 # Autopilot Setup
@@ -65,6 +65,10 @@ follow "When the Driver Cannot Start" in `references/tool-check.md`. When the CL
 with a Python error (for example a `SyntaxError` or a missing standard-library name),
 tell the user to update Python to the latest stable version.
 
+The finder has one more command: `python3 <skill-dir>/../../scripts/find_cli.py plugin`,
+with the same `<skill-dir>`. Stage 1 runs it. It needs no CLI and looks for none, so
+`where` stays the only CLI lookup.
+
 ## Interaction Rules
 
 - Ask one decision at a time. Every setup question is untimed, except the
@@ -93,11 +97,18 @@ tell the user to update Python to the latest stable version.
    Repository Tools" in `references/tool-check.md`). Write them as "The Tool
    List" there says, into a temporary file outside the repository. Outside a
    Git repository, skip this step and leave out `--repo-tools`.
-3. From the repository root, run
-   `AP doctor --json --latest --setup --repo-tools <list> -- <runner flags>`.
-   The runner flags are those after `--` in the original request. With none,
+3. Run `AP --version`. With CLI 1.4.0 or newer, run
+   `python3 <skill-dir>/../../scripts/find_cli.py plugin` for the plugin
+   options of step 4; on another exit code, add none. With an older CLI, add
+   no plugin option and show the upgrade step of "Autopilot CLI" in
+   `references/install.md`.
+4. From the repository root, run
+   `AP doctor --json --latest --setup --repo-tools <list> --plugin-version <V> --plugin-marketplace <M> --plugin-host <host> -- <runner flags>`.
+   `<host>` is `claude` (Claude Code) or `codex` (Codex); another host leaves
+   out `--plugin-host`. The finder prints the other two plugin options. The
+   runner flags are those after `--` in the original request. With none,
    leave out `--`.
-4. Say the case (`case`) in one line, then ask its question. A required
+5. Say the case (`case`) in one line, then ask its question. A required
    `setup_gate` item of `doctor` turns `ready` into `problems`:
 
 | Case | Line | Question |
@@ -110,6 +121,9 @@ Act on the case and show the state as "Reading the Check Result" in
 `references/tool-check.md` says. An argument is a pick. After the check, do
 only its part, then Stage 7: `tools` is Stage 3, `key` is Stages 2 and 5,
 `repo` is Stages 2 and 4, `reconfigure` is Reconfigure Mode.
+
+With `tools` from the setup gate, keep the accepted `updates` entries for
+Stage 3. The `doctor` report of Stage 1 does not replace them and adds none.
 
 ## Reconfigure Mode
 
@@ -131,11 +145,21 @@ agrouter nor a key: Stage 3 does not install agrouter, and Stage 5 is skipped.
 
 ## Stage 3 — Tools
 
+`<choice>` is the answer of Stage 2. With no Stage 2, use `models` of the
+Stage 1 check. When it is null, run `AP setup check --json` without `--models`.
+
 Run `AP setup check --json --models <choice>`. Install what `items` and the
 `missing` rows of the choice list, with the command of each `fix`, after a
 yes for each. Follow `references/tool-check.md` for the tool table and
-`references/install.md` for ralphex.windows and agrouter. Check again after each install. When setup cannot
-install a tool, show the commands and wait for "done".
+`references/install.md` for ralphex.windows and agrouter. Check again after
+each install. When setup cannot install a tool, show the commands and wait for
+"done".
+
+Then upgrade each accepted update, the CLI before the plugin. Follow "Updates
+of Autopilot and Its Plugin" in `references/install.md` for the `autopilot` and
+`plugin` entries. After each upgrade, check the new version (`AP --version`,
+`claude plugin list`, `codex plugin list`). When the version did not change,
+say so. After a plugin update, say that a new session loads it.
 
 For an unusable `claude` or `codex`, follow "An Unusable Agent" in
 `references/tool-check.md`.

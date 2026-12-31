@@ -163,6 +163,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     One thread adds a key while another one writes `state.json`: the supervisor crashes and the session fails.
 79. [Send the report line to a chat that watches but is at its usage limit](20261230-autopilot-limited-chat-gets-no-report-line.md) (P3).
     Its `flow next` takes the line, and the chat cannot read it, so no wake line comes.
+80. [Show a running conductor to the update question](20261230-autopilot-doctor-sessions-miss-a-waiting-conductor.md) (P3).
+    A conductor that waits for CI has no session, so the question can recommend an upgrade.
+81. [Keep a running flow alive through `brew upgrade`](20261230-autopilot-brew-upgrade-removes-the-folder-of-a-running-flow.md) (P2).
+    Homebrew removes the old version folder, and the recommendation to continue does not stop the user.
 
 ## Not worth doing now (`worth: no`)
 

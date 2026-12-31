@@ -8,12 +8,12 @@ Autopilot has two parts. They have separate versions and separate releases.
 | Part | What it is | Version | Release |
 |---|---|---|---|
 | CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.4.0 | Tag `v1.4.0`. Install it with Homebrew or an install script. |
-| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.24.0 | No tag. A merged version bump is a release. |
+| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.25.0 | No tag. A merged version bump is a release. |
 
 ```
  your task
      │
-     ├─ chat path ──► plugin 2.24.0 (skills) ──calls─┐
+     ├─ chat path ──► plugin 2.25.0 (skills) ──calls─┐
      │                                               ▼
      └─ terminal path ───────────────────────► CLI 1.4.0 (autopilot)
                                                      │  the conductor runs each step
@@ -27,7 +27,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.24.0 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.25.0 |
 
 ### [autopilot](./plugin/)
 
@@ -74,7 +74,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex
 ```
 
-The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.3.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.3.0`.
+The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.4.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.4.0`.
 
 ### Install the Plugin
 
@@ -121,6 +121,8 @@ You can also run the setup separately, with `/autopilot:autopilot-setup` or `$au
 
 Update each part with its own command. The CLI and the plugin have separate versions.
 
+The setup gate offers these updates: before new work, a chat asks one timed question when a newer CLI or plugin release exists. You can upgrade, continue or skip the release. The offer needs CLI 1.4.0 or newer. A new major version of the CLI is offered only together with a new plugin version, and then you start a new session. The table gives the commands.
+
 | Part | Command |
 |---|---|
 | CLI, Homebrew | `brew update && brew upgrade --cask autopilot` |
@@ -132,6 +134,6 @@ Update each part with its own command. The CLI and the plugin have separate vers
 
 Codex has no `plugin update` command. For `svtlv-cc-stuff`, `codex plugin marketplace upgrade` sees no change in the marketplace repository, so run `codex plugin add` again to get the new plugin version.
 
-A new plugin version can need a newer CLI. Then a skill shows the upgrade message: upgrade the CLI first. A new CLI version keeps the old version folder, so a running flow goes on. Do not run the install script again for the same version while a flow runs.
+A new plugin version can need a newer CLI. Then a skill shows the upgrade message: upgrade the CLI first. The Linux and macOS install script keeps the old version folder, so a running flow goes on. `brew upgrade` removes it, and the Windows script replaces its files: end or pause each flow before these two upgrades. Do not run the install script again for the same version while a flow runs.
 
 **From the 2.2.1 plugin:** follow [Upgrade From the 2.2.1 Plugin](./docs/upgrade-from-2.2.1.md). Install the CLI first, and keep your active flows.

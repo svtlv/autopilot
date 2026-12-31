@@ -3,6 +3,10 @@
 
     find_cli.py where           print the absolute path of the CLI (exit 0), or say what is wrong
     find_cli.py run ARGS...     run the CLI with ARGS; a hook uses this and fails open
+    find_cli.py plugin          print the `doctor` options of the loaded plugin; it needs no CLI
+
+`plugin` reads the folder that holds this script, by the path that loaded it: the version from its
+manifest, and the marketplace from a path `.../plugins/cache/<marketplace>/autopilot/<version>`.
 
 The plugin never runs a file of the checkout. The lookup follows the rules of `toolcheck.lookup`
 of the driver (`cli/autopilot_driver/toolcheck.py`): it searches the absolute `PATH` folders and
@@ -12,7 +16,8 @@ sees a path: the script starts the CLI itself, with no shell.
 
 Exit codes of `where`: 0 found (the path is on stdout), 2 wrong use, 3 no CLI, 4 CLI below the
 range of `cli-versions.json`, 5 CLI above it, 6 the CLI does not answer `--version`. `run` exits
-with the code of the CLI, and with 0 and no output when there is no usable CLI.
+with the code of the CLI, and with 0 and no output when there is no usable CLI. `plugin` exits
+with 0, or with 7 when the loaded plugin has no readable version.
 
 The script uses the standard library only and runs on Python 3.9 and newer.
 """
@@ -28,6 +33,9 @@ from typing import Mapping, NamedTuple, Optional, Sequence
 
 COMMAND = 'autopilot'
 HERE = os.path.dirname(os.path.realpath(__file__))
+# the plugin folder as the host loaded it: a link stays, so the cache path keeps its marketplace
+LOADED = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANIFESTS = (('.claude-plugin', 'plugin.json'), ('.codex-plugin', 'plugin.json'))
 RANGE_FILE = os.path.join(HERE, 'cli-versions.json')
 REPO_URL = 'https://github.com/svtlv/autopilot'
 SCRIPTS_URL = 'https://raw.githubusercontent.com/svtlv/autopilot/master/scripts'
@@ -53,11 +61,14 @@ UPGRADE = {
     'linux': (f'curl -fsSL {SCRIPTS_URL}/install.sh | sh',),
     'win32': (f'irm {SCRIPTS_URL}/install-windows.ps1 | iex',),
 }
-PLUGIN_UPDATE = (
-    'claude plugin marketplace update svtlv-autopilot',
-    'claude plugin update autopilot@svtlv-autopilot',
-    'codex plugin marketplace upgrade svtlv-autopilot',
-)
+# the same commands as `updates.plugin_commands` of the driver
+PLUGIN_COMMANDS = {
+    'claude': ('claude plugin marketplace update {}', 'claude plugin update autopilot@{}'),
+    'codex': ('codex plugin marketplace upgrade {}', 'codex plugin add autopilot@{}'),
+}
+MARKETPLACES = ('svtlv-autopilot', 'svtlv-cc-stuff')  # both list this plugin
+MARKETPLACE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')  # never read as an option of a command
+PLUGIN_VERSION_RE = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 
 
 class Host(NamedTuple):
@@ -309,10 +320,53 @@ def upgrade_message(system, installed, accepted):
             f'Then start the command again.')
 
 
-def plugin_message(installed, accepted):
+def plugin_version(root=LOADED):
+    """The version N.N.N of the manifest of the plugin folder root, or None."""
+    for parts in MANIFESTS:
+        try:
+            with open(os.path.join(root, *parts), encoding='utf-8-sig') as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        version = data.get('version') if isinstance(data, dict) else None
+        if isinstance(version, str) and PLUGIN_VERSION_RE.fullmatch(version):
+            return version
+    return None
+
+
+def plugin_marketplace(root=LOADED):
+    """The marketplace of a folder `.../plugins/cache/<marketplace>/autopilot/<version>`, or None
+    for another folder, such as a checkout."""
+    parts = os.path.normpath(root).split(os.sep)
+    if len(parts) < 5 or parts[-5:-3] != ['plugins', 'cache'] or parts[-2] != 'autopilot':
+        return None
+    return parts[-3] if MARKETPLACE_RE.fullmatch(parts[-3]) else None
+
+
+def plugin_options(root=LOADED):
+    """The `doctor` options that name the plugin folder root, or None without a version."""
+    version = plugin_version(root)
+    if not version:
+        return None
+    market = plugin_marketplace(root)
+    return f'--plugin-version {version}' + (f' --plugin-marketplace {market}' if market else '')
+
+
+def plugin_commands(host, marketplace):
+    """The commands that update the plugin of host from marketplace."""
+    return [command.format(marketplace) for command in PLUGIN_COMMANDS[host]]
+
+
+def plugin_message(installed, accepted, marketplace=None):
+    """The message for a CLI above the range. With no known marketplace, it gives the commands for
+    each marketplace that lists the plugin."""
+    markets = (marketplace,) if marketplace else MARKETPLACES
+    lines = [f'  {line}' for market in markets for host in PLUGIN_COMMANDS
+             for line in plugin_commands(host, market)]
+    which = '' if marketplace else ' Use the commands of your host and your marketplace.'
     return (f'The installed autopilot CLI is {installed}. The plugin accepts {accepted}.\n'
-            'Problem: the plugin needs a newer version: update the plugin.\n'
-            + '\n'.join(f'  {line}' for line in PLUGIN_UPDATE) + '\n'
+            f'Problem: the plugin needs a newer version: update the plugin.{which}\n'
+            + '\n'.join(lines) + '\n'
             'Then start the command again.')
 
 
@@ -344,7 +398,7 @@ def check(host, range_file=RANGE_FILE):
     if state == 'below':
         return 4, None, upgrade_message(host.system, text, accepted)
     if state == 'above':
-        return 5, None, plugin_message(text, accepted)
+        return 5, None, plugin_message(text, accepted, plugin_marketplace())
     return 0, path, ''
 
 
@@ -359,9 +413,17 @@ def run(args, host, path):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
-    if not argv or argv[0] not in ('where', 'run') or (argv[0] == 'where' and len(argv) > 1):
-        print('usage: find_cli.py where | find_cli.py run ARGS...', file=sys.stderr)
+    if not argv or argv[0] not in ('where', 'run', 'plugin') or (argv[0] != 'run' and len(argv) > 1):
+        print('usage: find_cli.py where | find_cli.py run ARGS... | find_cli.py plugin',
+              file=sys.stderr)
         return 2
+    if argv[0] == 'plugin':  # no lookup: neither the CLI nor Git is needed
+        options = plugin_options()
+        if options:
+            print(options)
+            return 0
+        print('Problem: cannot read the version of the loaded plugin.', file=sys.stderr)
+        return 7
     host = machine()
     code, path, message = check(host)
     if argv[0] == 'where':

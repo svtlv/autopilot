@@ -56,6 +56,7 @@ SCRIPT_USES = {
     ('watchdog', 'child'): 'one child command of the watchdog',
     ('watchdogjob', 'own_job'): 'the job record names the Python and the entry file',
     ('watchdogjob', 'session_start'): 'the detached `watchdog ensure`',
+    ('updates', '<module>'): 'the path that names the install way of the CLI; it starts no process',
 }
 # LAUNCHER only in text for the user and in hooks: never in an argument list or a subprocess call.
 LAUNCHER_USES = {

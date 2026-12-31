@@ -5,7 +5,7 @@ import sys
 
 from . import (
     changecli, common, conductentry, decidecli, designsession, flowclean, flowdone, guide,
-    reportgroup, resources, runcmd, setupcli, setupcmd, sidecli, statustext, waitcli)
+    reportgroup, resources, runcmd, setupcli, setupcmd, sidecli, statustext, updates, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -74,11 +74,7 @@ def build_parser(description=None):
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('doctor')
     s.add_argument('--json', action='store_true')
-    s.add_argument('--latest', action='store_true', help='look up latest releases on GitHub')
-    s.add_argument('--updates', action='store_true',
-                   help='report newer releases of the runner and router (looked up once a day)')
-    s.add_argument('--skip-updates', action='store_true',
-                   help='stop offering the releases --updates reports now')
+    updates.add_options(s)
     s.add_argument('--setup', action='store_true', help='run each tool version and login check')
     s.add_argument('--repo-tools', metavar='FILE|-',
                    help='with --setup: the tool list of this repository (JSON, as `tools --list`)')
