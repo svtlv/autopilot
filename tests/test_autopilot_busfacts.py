@@ -27,7 +27,7 @@ from autopilot_driver import (  # noqa: E402
     worktree)
 
 FLOW = 'flow-bus'
-CHANNEL = '/r/.git'
+CHANNEL = str(Path('/r/.git'))  # the driver stores str(Path), so `\\` on Windows
 PR = 'https://github.com/o/r/pull/1'
 SHA = 'a' * 40
 START_T = 1_798_700_000.0

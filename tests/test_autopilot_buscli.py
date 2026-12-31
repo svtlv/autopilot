@@ -24,7 +24,7 @@ from autopilot_driver import (  # noqa: E402
     buscli, busfacts, busstore, cli, common, endpass, flows)
 
 FLOW, PR, SHA = busfacts_tests.FLOW, busfacts_tests.PR, busfacts_tests.SHA
-HERE, OTHER = busfacts_tests.CHANNEL, '/work/shop/.git'  # HERE: the repository `r`
+HERE, OTHER = busfacts_tests.CHANNEL, str(Path('/work/shop/.git'))  # HERE: the repository `r`
 PARSER = functools.lru_cache(None)(cli.build_parser)  # one build for all tests: it is slow
 
 

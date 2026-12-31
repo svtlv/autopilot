@@ -349,6 +349,14 @@ class LiveBoard(BusCase):
         busstore.remove_live('f1', '1')
         self.assertEqual([r['story'] for r in busstore.live()], ['2'])
 
+    def test_a_bus_folder_that_is_a_file_is_an_error_on_each_system(self):
+        self.state.mkdir()
+        self.bus.write_text('a file', encoding='utf-8')
+        # Windows gives this error for a path below a file
+        with mock.patch.object(os, 'listdir', side_effect=FileNotFoundError), \
+                self.assertRaises(OSError):
+            busstore.live()
+
     def test_a_damaged_record_is_left_out(self):
         busstore.write_live({'flow': 'f1', 'story': '1', 'files': {}})
         for name, text in (('f1.2.json', '[]'), ('f1.3.json', '{"flow": 1}'), ('.x.json', '{}'),

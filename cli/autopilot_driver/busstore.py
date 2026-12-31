@@ -295,12 +295,17 @@ def remove_live(flow, story):
 
 
 def live():
-    """Each live record, in the order of the file names. A damaged one is left out."""
+    """Each live record, in the order of the file names. A damaged one is left out.
+
+    OSError when the folder cannot be read."""
     path = folder() / LIVE
     try:
         names = sorted(name for name in os.listdir(path)
                        if name.endswith('.json') and not name.startswith('.'))
     except FileNotFoundError:
+        # Windows gives this error also when the bus folder is a file
+        if os.path.lexists(path.parent) and not os.path.isdir(path.parent):
+            raise NotADirectoryError(f'{path.parent} is not a folder') from None
         return []
     records = [common.read_dict(path / name) for name in names if _is_file(path / name)]
     return [record for record in records
