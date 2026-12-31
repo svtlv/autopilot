@@ -37,7 +37,7 @@ Rules:
 Layer: it imports `conductend`, `conductgiveup`, `conductprompt`, `conductpush`, `conductrec`,
 `epicdirty`, `epicstory`, `finalpr`, `flowclean`, `flowdone`, `flows`, `publishretry`, `retry` and
 `simplestory`.
-`conductepicask`, `conductepic`, `conductsimple`, `simpleend` and `conductor` import it.
+`conductepicask`, `conductepicend`, `conductepic`, `conductsimple`, `simpleend` and `conductor` import it.
 """
 import functools
 

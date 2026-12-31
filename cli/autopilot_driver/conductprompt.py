@@ -331,10 +331,11 @@ def number(did):
     return int(found[1]) if found else 0
 
 
-def newest_decision(flow, event, subject, after=None):
+def newest_decision(flow, event, subject, after=None, also=None):
     """The ref of the newest decision of the flow with this event and subject and an id above
     after (a decision id `d<N>`), or None: a kill can come between a start and the record
-    write. A decision that replaced a lost one (`recovery`) is found through the lost one only."""
+    write. A decision that replaced a lost one (`recovery`) is found through the lost one only.
+    also: a second subject that counts the same."""
     root, best = decide.decisions_dir(flow), None
     for folder in sorted(root.iterdir()) if root.is_dir() else ():
         n = number(folder.name)
@@ -342,7 +343,7 @@ def newest_decision(flow, event, subject, after=None):
             continue
         rec = decidelost.facts_of(flow, folder.name)  # also of a record that cannot be read now
         if rec['event'] == event and not rec.get('recovery') \
-                and rec['subject'] == subject and (best is None or n > best[0]):
+                and rec['subject'] in (subject, also or subject) and (best is None or n > best[0]):
             best = (n, decide.ref_of(flow, folder.name))
     return best[1] if best else None
 

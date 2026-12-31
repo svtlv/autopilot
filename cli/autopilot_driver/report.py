@@ -5,8 +5,9 @@ import time
 
 from pathlib import Path
 
-from . import chataccount, common, decideroute, reportfacts, retry, side, switchreport
-from .common import FLOW_ID_RE, now, read_json, session_dir, state_root
+from . import (
+    chataccount, common, decideroute, reportfacts, reportgit, retry, side, switchreport)
+from .common import FLOW_ID_RE, now, read_dict, read_json, session_dir, state_root
 from .ini import router_log_path
 from .place import default_branch, run_work
 from .events import model_how, model_label, model_setup, selection_model
@@ -145,7 +146,7 @@ def session_report(d, home=None):
         'session': d.name, 'kind': meta.get('kind'), 'story': meta.get('step'),
         'no_review': st.get('no_review'),
         'target': shown_text(meta.get('target'), meta.get('repo')),
-        'status': st.get('status'),
+        'status': st.get('status'), 'alive': common.session_active(st),
         'plan_file': shown_text(st.get('plan_file'), meta.get('repo')),
         'started': meta.get('created_iso'),
         'minutes': round(((st.get('ended') or now()) - meta.get('created', now())) / 60, 1),
@@ -177,8 +178,17 @@ def git_summary(repo, branch, base, folder, decisions):
     return git
 
 
+def with_count(info, git):
+    """git with the commit count and the diffstat line of `reportgit`: `commit_count` and `changes`,
+    both None when nobody knows them. A saved record keeps the base of a branch that is gone."""
+    found = reportgit.shown(info, git['folder'], git['branch'], git['base']) or {}
+    return dict(git, base=found.get('base') or git['base'], commit_count=found.get('commits'),
+                changes=found.get('diffstat'))
+
+
 def flow_git(info, repo, metas, decisions):
-    """The Git summary: epic/<slug> against the base for a design, else the v1 summary."""
+    """The Git summary: epic/<slug> against the base for a design, else the v1 summary. With no
+    epic branch and no run, it is about the branch of the user, so it has no `commit_count`."""
     epic = (info or {}).get('epic') or {}
     if epic.get('branch'):
         folder = epic.get('worktree') if epic.get('worktree') and \
@@ -187,18 +197,14 @@ def flow_git(info, repo, metas, decisions):
                           folder, decisions)
         if epic.get('pr'):
             git['published'] = f"Opened pull request {epic['pr']}"
-        return git
+        return with_count(info, git)
     runs = [m for m in metas if m.get('kind') == 'run' and m.get('repo')]
-    removed = False
-    if runs:
-        branch, folder, base, _ = run_work(runs[-1])
-        removed = not Path(folder).is_dir()
-        folder = repo if removed else folder
-    else:
-        base = default_branch(repo)
-        folder = repo
+    if not runs:
         _, branch = common.run_quiet(['git', 'branch', '--show-current'], cwd=repo)
-    git = git_summary(repo, branch, base, folder, decisions)
+        return git_summary(repo, branch, default_branch(repo), repo, decisions)
+    branch, folder, base, _ = run_work(runs[-1])
+    removed = not Path(folder).is_dir()
+    git = with_count(info, git_summary(repo, branch, base, repo if removed else folder, decisions))
     return dict(git, worktree_removed=True) if removed else git
 
 
@@ -273,11 +279,11 @@ def report_data(flow, session=None):
     A flow with no flow.json and no session raises FlowError."""
     root = state_root() / 'sessions'
     if session:
-        flow = read_json(session / 'session.json', {}).get('flow')
+        flow = read_dict(session / 'session.json').get('flow')
     info = load_flow(flow)  # first: a lost flow and its sessions come back from the mirror
     common.on_sessions(flow)
     dirs = sorted(d for d in root.iterdir() if (d / 'session.json').exists()
-                  and read_json(d / 'session.json', {}).get('flow') == flow) \
+                  and read_dict(d / 'session.json').get('flow') == flow) \
         if flow and root.exists() else []
     if session and not dirs:
         dirs = [session]

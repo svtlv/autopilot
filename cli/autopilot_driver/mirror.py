@@ -52,7 +52,8 @@ DAMAGED_SUFFIX = '.damaged'  # the damaged record that a restore keeps: decision
 
 _mirrors = {}  # state folder of a flow or session: its mirror folder
 _checkouts = {}  # current folder: the common Git folder of its repository
-_busy = threading.local()  # set while a restore writes: it is no news for the mirror
+# on: set while a restore writes (it is no news for the mirror); path: the file that `lost` restores
+_busy = threading.local()
 
 
 def _root():
@@ -286,7 +287,7 @@ def _sessions_of(source, flow):
     """The mirrored sessions of the flow, in the mirror that holds source."""
     root = source.parents[1] / 'sessions'
     return [d for d in (sorted(root.iterdir()) if root.is_dir() else [])
-            if (common.read_json(d / 'session.json', {}) or {}).get('flow') == flow]
+            if common.read_dict(d / 'session.json').get('flow') == flow]
 
 
 def restore(kind, folder):
@@ -345,28 +346,43 @@ def missing(folder):
 
 def lost(path):
     """Restore one lost mirrored file of a flow or session folder that has its identity file
-    (`restore` does nothing for such a folder); True when the file is there now."""
+    (`restore` does nothing for such a folder); True when the file is there now.
+
+    `log_decision` calls this for a lost log, also for the note of the restore. So the note comes
+    after restore.lock is free (it is not reentrant), and a call for the file that this thread
+    restores now does nothing. The note of another file can restore a lost log first."""
     with contextlib.suppress(Exception):  # no restore: the caller reads no file
         path = Path(os.path.abspath(path))
-        found = _locate(path)
-        if found is None:
+        outer = getattr(_busy, 'path', None)
+        if getattr(_busy, 'on', False) or path == outer:
             return False
-        kind, folder, rel = found
-        source = _source(kind, folder)
-        if source is None or not (source / rel).is_file():
-            return False
-        with common.file_lock(source.parents[1] / 'restore.lock'):
-            _busy.on = True
-            try:
-                if not _put_back(source / rel, path):  # another process or a new line came first
-                    return True
-            finally:
-                _busy.on = False
-        common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
-                            text=f'restored {rel} from the state mirror',
-                            reason=f'{rel} was missing in the state folder')
-        return True
+        _busy.path = path
+        try:
+            return _restore_lost(path)
+        finally:
+            _busy.path = outer
     return False
+
+
+def _restore_lost(path):
+    found = _locate(path)
+    if found is None:
+        return False
+    kind, folder, rel = found
+    source = _source(kind, folder)
+    if source is None or not (source / rel).is_file():
+        return False
+    with common.file_lock(source.parents[1] / 'restore.lock'):
+        _busy.on = True
+        try:
+            if not _put_back(source / rel, path):  # another process or a new line came first
+                return True
+        finally:
+            _busy.on = False
+    common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
+                        text=f'restored {rel} from the state mirror',
+                        reason=f'{rel} was missing in the state folder')
+    return True
 
 
 def listed(folder):
@@ -472,10 +488,32 @@ def sessions(flow):
         for src in sorted(root.iterdir()) if root and root.is_dir() else ():
             folder = _root() / 'sessions' / src.name
             if (folder / 'session.json').exists() or \
-                    (common.read_json(src / 'session.json', {}) or {}).get('flow') != flow:
+                    common.read_dict(src / 'session.json').get('flow') != flow:
                 continue
             _mirrors[str(folder)] = src  # known: no need for the current repository
             restore('sessions', folder)
+
+
+def restore_lost(flow):
+    """Bring back from the mirror what the flow lost in parts: `load_flow` brings back a whole flow
+    folder only. A lost session must be back before a reader takes the sessions of the flow, else an
+    older session of a resume chain shows."""
+    # the flow log first: each later restore writes a line into it, and a new short log would hide
+    # the rules and the decisions of the mirror
+    _bring_back(common.flow_dir(flow), 'decisions.jsonl', 'conductor.json', 'side.json')
+    common.on_sessions(flow)
+
+
+def restore_session(folder):
+    """Bring back the lost log and state of a session folder. The log first, as in `restore_lost`: a
+    log with a line stays."""
+    _bring_back(folder, 'decisions.jsonl', 'state.json')
+
+
+def _bring_back(folder, *names):
+    for name in names:
+        if not (folder / name).is_file():
+            common.on_lost(folder / name)
 
 
 common.on_written = written

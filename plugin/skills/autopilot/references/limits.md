@@ -480,7 +480,7 @@ Fix the config between tasks, never inside one.
    with the long context; no restart. Do not commit while the runner works
    in the folder: `publish` or the next commit takes the change. Log it
    (`AP log <session> --kind recovery --text "long-context router keys set"
-   --reason request_too_long`) and name it in the report.
+   --reason request_too_long`): the final report takes it from the log.
 
 ## Configuration Checklist
 

@@ -65,12 +65,17 @@ def last_start(info, sessions):
                   *(s.st.get('started') for s in sessions))
 
 
+def last_work(info, sessions):
+    """The newest time of a claim or a session of a flow, or 0. A watch is no work."""
+    claims = (info.get('workers') or {}).values()
+    return newest(last_start(info, sessions), *(c.get('ended') for c in claims),
+                  *(s.st.get('ended') for s in sessions),
+                  *(guard.write_time(s.dir, s.st) for s in sessions))
+
+
 def last_activity(flow, info, sessions):
     """When somebody did something in a flow, as far as its files tell, or 0."""
-    claims = (info.get('workers') or {}).values()
-    return newest(info.get('created'), last_start(info, sessions), last_watch(flow),
-                  *(c.get('ended') for c in claims),
-                  *(guard.write_time(s.dir, s.st) for s in sessions))
+    return newest(info.get('created'), last_work(info, sessions), last_watch(flow))
 
 
 def work_left(info, sessions):

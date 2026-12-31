@@ -16,21 +16,23 @@ remote only once for each `ciwait.POLL_S`, or at a new head of the branch: `epic
                                   not published? ──► design publish (close=False)
                                            ▼
                                   read the final request (`epicready`)
-        ready ──► the flow is `done` (`flowend`)   wait ──► nothing changes; read again later
+        ready ──► the last look, then `done`       wait ──► nothing changes; read again later
         conflict ──► `merge-conflict`              failed ──► fix cycle `ci-failed` (epic)
         only the user can act, or no attempt left ──► one driver question (`conductepicask`)
 
 Note: Git and the host are the state. A restart of the conductor reads them again: a merge that
 exists is not made again, a push that exists is not repeated, a decision that exists is found
-first, and an open question is reused.
+first, and an open question is reused. The last look is in `conductepicend`: each end of the flow
+with an open final request comes after it, and a look that is not clean goes back to this gate.
 
 Rules:
 - Consent: the approval of the epic covers the merge of the base into `epic/<slug>` and the pushes
   to it (`epicsync`). No question asks for them. Never a rebase, a force push, a write to the base
   or a merge of the final request.
 - Before the base comes in and before a publish, the gate reads the recorded final request
-  (`mergedrequest.take`). A merged one gets no base merge and no new request (`merged`). A request
-  whose checks read `closed` is read the same way, because it can be merged without the head.
+  (`mergedrequest.take`). A merged one gets no base merge and no new request (`merged`). When it
+  lacks a part, a newer merged request of the branch counts. A request whose checks read `closed` is
+  read the same way, because it can be merged without the head.
 - The final request is the virtual story `epic` (`epicstory`): its record in `conductor.json` holds
   the `fix` cycles of the two events and the field `ci` ({url, t, sha}: the head of the branch that
   the gate waits for). The checks are in the CI record of this commit (`cicommit`), as for a story and
@@ -48,23 +50,28 @@ Rules:
 - A fix model that ended with no result can have made its commit (`conductfix.TAKEN`). The driver
   goes on with it in the same cycle: `land` pushes a merge that the model did not push, and the next
   sync pushes a fix of the checks. A new conflict or failed checks start the next attempt.
+- A push of the user to `epic/<slug>` ends a fix cycle with no model (`conductepicpush`): the driver
+  takes the commit, and the gate reads its checks. For `merge-conflict`, it must end the conflict.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
   of an older commit, a `none` read during a conflict, and a lost network. A sync or a publish that
   has no network for `network_wait` asks `epic-publish` (`conductpush.offline`).
 - A result with no proof (`ciwait.NO_PROOF`) writes the problem of the final request, and then it
   asks `epic-user` (`no_proof`). At `ready`, the problem is solved.
-- Each merge of the base makes a new head, whose checks start again. After the common `retries`
-  such merges at the top of the branch (`epicsync.base_merges`), the base comes in no more, and
-  the driver judges the last head. A fix and `Try again` start this count again: they write the head
-  into `base_since`.
+- Each merge of the base makes a new head, whose checks start again. After `retry.base_limit` such
+  merges at the top of the branch (`epicsync.base_merges`), the base comes in no more, and the
+  driver judges the last head. A fix and `Try again` start this count again: they write the head
+  into `base_since`. The last look can ask for one more merge (`last_merge`).
 - The final publish and the base merge follow the retry rule (`publishretry`), each with its own
   count: a temporary error gets new tries, and only the last one asks. So the commits of a publish
   whose push failed are not pushed outside the rule. `Try again` of each question gives new tries.
 - The flow is `done` only with a proof of the final request (`prhost.proof`): the publish saves it
-  (`steps.publish_epic`), and `ready` reads it again. A publish with no proof is a failed try, also
+  (`steps.publish_epic`), and the last look reads it again. A publish with no proof is a failed try, also
   when it has a request, and the last one asks `epic-user` with a text about the proof.
-- A manual `design publish` closes the flow as before (`steps.publish_epic` has `close=True`). The
-  conductor passes `close=False` and closes the flow itself (`conductepicask.closed`, `flowend`).
+- No publish ends a flow with an open conductor record. The conductor passes `close=False` and closes the
+  flow itself (`conductepicask.closed`, `flowend`). A manual `design publish` (`close=True`) only
+  publishes (`flowdone.close_epic`): the gate still makes its last look and ends the flow. It ends the
+  open question `epic-no-pr` (`conductepicask.opened_by_hand`), also when it did not end, so no
+  timer finishes the flow without that look.
 - While a problem of the flow is open, such as a blocked story, the request is a draft with the list of
   the problems (`flowend.blocking`). This draft is a success, and its checks are read as for a normal
   request. The driver never marks it ready before the last problem is solved.
@@ -80,27 +87,27 @@ Rules:
 - No text holds repository text (only ids, the request, fixed words). None uses `wake.deliver`.
 
 Layer: it imports `ciwait`, `common`, `conductasks`, `conductci`, `conductend`, `conductepicask`,
-`conductfix`, `conductpr`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`, `epicdirty`,
-`epicready`, `epicstage`, `epicstory`, `epicsync`, `finalpr`, `flowclean`, `flowdone`, `flowend`, `flows`,
-`mergedrequest`, `openmerge`, `publishretry`, `retry` and `steps`. Only `conductstory` imports it.
+`conductepicend`, `conductepicpush`, `conductfix`, `conductpr`, `conductprogress`, `conductprompt`,
+`conductpush`, `conductrec`, `epicdirty`, `epicready`, `epicstage`, `epicstory`, `epicsync`, `finalpr`,
+`flowclean`, `flowdone`, `flowend`, `flows`, `mergedrequest`, `openmerge`, `publishretry` and `steps`.
+Only `conductstory` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
-    ciwait, common, conductci, conductend, conductepicask, conductfix, conductpr, conductprogress,
-    conductprompt, conductpush, conductrec, epicdirty, epicready, epicstage, epicstory, epicsync,
-    finalpr, flowclean, flowdone, flowend, flows, mergedrequest, openmerge, publishretry, retry, steps)
+    ciwait, common, conductci, conductend, conductepicask, conductepicend, conductepicpush,
+    conductfix, conductpr, conductprogress, conductprompt, conductpush, conductrec, epicdirty,
+    epicready, epicstage, epicstory, epicsync, finalpr, flowclean, flowdone, flowend, flows,
+    mergedrequest, openmerge, publishretry, steps)
 from .conductasks import (
-    CI, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, MERGE, MERGED_PARTS, PROOF, UNPROVED, proof_key,
-    write_problem)
-from .conductepicask import ask_epic, epic_record, save_epic, wait_epic
+    CI, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, MERGE, MERGED_PARTS, UNPROVED, proof_key, write_problem)
+from .conductepicask import ask_epic, epic_record, opened_by_hand, save_epic, wait_epic
 
 EPIC = epicstory.EPIC_ID
 GO = object()  # a step of the gate that holds nothing: the next step comes
 NO_EPIC_PR = 'the conductor opens no epic pull request'  # the note of an epic with no merged story
 NO_MERGE = 'no story is merged'
-PROBLEMS = 'problems'  # the ref of the news line of a request that can merge beside an open problem
 # the text of each news line of the gate (`epicstage` has the ids and the labels)
 BASE_MERGED = epicstage.text(epicstage.BASE)
 CONFLICT_FIXED = epicstage.text(epicstage.CONFLICT)
@@ -142,12 +149,12 @@ def epic(conductor, info):
             note(flow, NO_EPIC_PR, NO_MERGE)
         return flowend.close(flow, NO_MERGE) or None
     flowdone.keep_open(flow, info)
-    saved = epic_record(flow)
+    saved = opened_by_hand(flow, info, epic_record(flow))
     asked = saved['ask']
     if asked:
         if asked.get('why') != EPIC_PUBLISH or not flowdone.epic_published(info):
             return wait_epic(conductor, asked)
-        return checks(conductor, info, saved, only_ready=True)  # the request can get ready alone
+        return checks(conductor, info, saved)  # the request can get ready alone
     return gate(conductor, info, saved)
 
 
@@ -187,10 +194,14 @@ def failed_now(rec, ci):
 
 
 def open_cycle(conductor, info):
-    """GO, or the result of the step of the open fix cycle."""
+    """GO, or the result of the step of the open fix cycle. A decision that a kill left with no ref
+    counts too: its model can work in the epic worktree, so no other step comes before it."""
     rec = conductrec.read(conductor.flow)
+    story = conductrec.story(rec, EPIC)
     for event in (MERGE, CI):
-        if due(rec, event):
+        if due(rec, event) or conductfix.unsaved(
+                conductor.flow, event, epicstory.subject(event, info),
+                conductfix.entry_of(story, event)):
             return cycle(conductor, event, info)
     return GO
 
@@ -225,17 +236,28 @@ def cycle(conductor, event, info, files=None, ask=None):
     flow, rec = conductor.flow, conductrec.read(conductor.flow)
     ask = ask or functools.partial(ask_epic, conductor)
     story = conductrec.story(rec, EPIC)
-    if event == MERGE and files is None and conductfix.is_taken(conductfix.entry_of(story, MERGE)):
-        return land(conductor, info, story, ask)
+    entry = conductfix.entry_of(story, MERGE)
+    if event == MERGE and files is None and conductfix.is_taken(entry) \
+            and not conductfix.unsaved(flow, MERGE, epicstory.subject(MERGE, info), entry):
+        return land(conductor, info, story, ask)  # no newer model can work now
     facts = epicstory.facts(
         info, checks=conductrec.commit(rec, (story['ci'] or {}).get('sha')) if event == CI else None,
         conflicts=conflict_files(info, files) if event == MERGE else None)
+    pushed = []
+
+    def gone():
+        if not pushed and conductepicpush.user_pushed(event, story, info):
+            pushed.append(event)
+        return bool(pushed)
+
     out = conductfix.handle(
         conductor, EPIC, story, event, epicstory.subject(event, info),
-        functools.partial(conductfix.event_text, event, flow, EPIC, facts), ask,
+        functools.partial(conductfix.event_text, event, flow, EPIC, facts), ask, gone,
         prepare=functools.partial(prepare, flow) if event == MERGE else None)
     if out == conductfix.WAIT:
         return None
+    if out == conductfix.FIXED and pushed:  # no decision made this commit, and nobody checked it
+        return conductepicpush.take(conductor, story, info, ask)
     if out == conductfix.TAKEN:  # a new CI record: the sync pushes the commit, then its checks run
         ci = conductci.new(epicstory.pr_of(info), epicstory.head_of(info)) if event == CI \
             else story['ci']
@@ -326,7 +348,8 @@ def base(conductor, info, ask=None):
     Files that are not committed hold this step and the publish (`epicdirty`). A conflict goes to
     the fix cycle `merge-conflict`, and a lost network waits (None). A temporary server error gets
     new tries (`publishretry`). The last one, or another refusal, asks the question `epic-publish`
-    (ask: see `cycle`). After the limit of its merges the base stays out: the branch is only pushed."""
+    (ask: see `cycle`). After the limit of its merges the base stays out: the branch is only pushed.
+    The last look can ask for one more merge (`last_merge`)."""
     flow = conductor.flow
     ask = ask or functools.partial(ask_epic, conductor)
     held = epicdirty.look(flow, info)  # before `sync_due`: each pass sees the files before a publish
@@ -340,8 +363,9 @@ def base(conductor, info, ask=None):
     saved = epic_record(flow)
     if not epicready.sync_due(saved.get('synced'), epicstory.head_of(info), common.now()):
         return GO  # the gate runs in each pass: the remote is read once for each POLL_S
-    limit = retry.base_limit(flow)
-    takes = epicsync.base_merges(info, limit, saved.get('base_since')) < limit
+    last = saved.get('last_merge') or {}
+    takes = conductepicend.under_limit(flow, info, saved) or bool(last.get('due'))
+    spent = {'last_merge': {'end': last['end'], 'due': False}} if last.get('due') else {}
 
     unclean = []
 
@@ -378,16 +402,20 @@ def base(conductor, info, ask=None):
     if 'merged_request' in got:
         return merged(conductor, got['merged_request'])
     if got['result'] == epicsync.CONFLICT:
+        if spent:
+            save_epic(flow, **spent)  # the open merge is the one more merge
         return cycle(conductor, MERGE, info, files=got['files'], ask=ask)
     if got['merged']:
         stage(flow, epicstage.BASE, f"{info['epic'].get('branch')}: {got['head']}",
               ref=got['head'])
+    if spent and got['head'] == last.get('head'):  # also after a kill, a merge gives a new head
+        spent = {'last_merge': None}  # the base did not move: a later move still gets the merge
     if not takes and not conductprompt.logged(flow, kind='note', text=LAST_HEAD,
                                               reason=got['head']):
         note(flow, LAST_HEAD, got['head'])
     with conductrec.edit(flow) as rec:  # no change of the state: only the time of this sync
         rec['epic'] = {'pr': None, 'ask': None, **(rec.get('epic') or {}),
-                       'synced': {'head': got['head'], 't': common.now()}}
+                       'synced': {'head': got['head'], 't': common.now()}, **spent}
     return GO
 
 
@@ -462,6 +490,7 @@ def open_request(flow, info):
     def offline(problem):  # an unclean worktree: no try either, the next pass looks at it
         return bool(unclean) or conductpush.offline(flow, 'publish', problem)
 
+    tried = common.now()  # a publish by hand after this start can end the question `epic-no-pr`
     got = publishretry.attempt(
         flow, EPIC, publishretry.epic_cause(info), call, offline, epicdirty.SKIPPED,
         **publishretry.epic_words(info))
@@ -480,7 +509,7 @@ def open_request(flow, info):
             why = EPIC_USER if got.out.get('request_state') else EPIC_NO_PR
             said = 'the publish of the epic opened no pull request'
         note(flow, said, got.problem)
-        save_epic(flow, refused=why)
+        save_epic(flow, refused=why, tried=tried)
         return why
     conductpush.went_through(flow, EPIC)
     if 'merged_request' in got.out:
@@ -491,24 +520,30 @@ def open_request(flow, info):
     return None
 
 
-def checks(conductor, info, saved, only_ready=False):
+def checks(conductor, info, saved):
     """Read the final request for the head of its branch (`epicready.read`, at most one read of the
-    host in a pass) and act: the flow is done when it is ready, a conflict or failed checks go to their
-    fix cycle, a wait changes nothing, and `user` asks. only_ready: the question of the epic step is
-    open, so only `ready` acts, and any other result waits for its answer."""
+    host) and act: `ready` makes the last look and can end the flow, and `not_ready` acts on each other
+    verdict."""
     flow = conductor.flow
     story = conductrec.story(conductrec.read(flow), EPIC)
     pr, head = epicstory.pr_of(info), epicstory.head_of(info)
     verdict = epicready.read(flow, pr, epicstory.worktree_of(info), head, story['ci'])
     if verdict['ci'] != story['ci']:
         conductrec.update_story(flow, EPIC, ci=verdict['ci'])
-    kind = verdict['kind']
-    if kind == epicready.READY:
-        return ready(conductor, info, saved, verdict, head)
-    if only_ready:
+    if verdict['kind'] == epicready.READY:
+        return conductepicend.ready(conductor, info, saved, verdict, head, not_ready)
+    return not_ready(conductor, info, saved, verdict, head)
+
+
+def not_ready(conductor, info, saved, verdict, head):
+    """Act on a verdict for the head that is not `ready`: a conflict or failed checks go to their fix
+    cycle, a wait changes nothing, and `user` asks. While the question of the epic step is open, each
+    of them waits for its answer."""
+    pr, kind = epicstory.pr_of(info), verdict['kind']
+    if saved['ask']:
         return wait_epic(conductor, saved['ask'])
     if kind == epicready.WAIT:
-        stage(flow, epicstage.WAITING, f"{pr}: {verdict['why']}")
+        stage(conductor.flow, epicstage.WAITING, f"{pr}: {verdict['why']}")
         return None
     if kind == epicready.USER:
         return no_proof(conductor, pr, head, verdict['entry'])
@@ -535,66 +570,17 @@ def no_proof(conductor, pr, sha, entry):
     return ask_epic(conductor, EPIC_USER)
 
 
-def unproved(conductor, info, saved, head, got):
-    """The request at the end of the flow has no proof (got: the try of
-    `conductepicask.read_proof`): a try that waits changes nothing. With no try left, or for a
-    request that does not agree, it gets its problem and the question `epic-user`. An open question
-    of the epic step stays."""
-    flow, pr = conductor.flow, epicstory.pr_of(info)
-    if saved['ask']:
-        return wait_epic(conductor, saved['ask'])
-    if got.kind == publishretry.WAIT:
-        stage(flow, epicstage.WAITING, f'{pr}: proof-read')
-        return None
-    why = got.problem
-    retry.problem(flow, PROOF, EPIC, head, why, skipped='the end of the flow',
-                  action=f'correct the request on the host: {pr}')
-    note(flow, 'the driver cannot prove the epic pull request', why)
-    stage(flow, epicstage.FINAL, f'{pr}: {UNPROVED}', ref=epicstage.USER)
-    return ask_epic(conductor, UNPROVED)
-
-
 def merged(conductor, found):
-    """The recorded final request is merged (`mergedrequest.take`): a complete one ends the flow at
-    `ready`, and one that lacks a part gets its problem and the question `epic-user`."""
+    """The recorded final request, or a newer one, is merged (`mergedrequest.take`). A complete one ends
+    the flow at `ready`. One that lacks a part gets its problem and the question `epic-user`."""
     flow = conductor.flow
     save_epic(flow, synced=None)  # the next pass reads the request again
     if found.parts:
         mergedrequest.report(flow, found)
         stage(flow, epicstage.FINAL, f'{found.url}: {MERGED_PARTS}', ref=epicstage.USER)
         return ask_epic(conductor, MERGED_PARTS, mergedrequest.words(found))
-    done = ready(conductor, flows.load_flow(flow), epic_record(flow), {'why': 'merged'},
-                 found.checked)
+    done = conductepicend.ready(conductor, flows.load_flow(flow), epic_record(flow),
+                                {'why': conductepicend.MERGED}, found.checked, not_ready)
     if done is None:
         conductor.end_held = ((found.url, found.checked), common.now())
-    return done
-
-
-def ready(conductor, info, saved, verdict, head):
-    """The final request can merge: True when the flow is `done` now. It needs a new proof of the
-    request for the head (`epicready.prove`). A live session or a write that waits keeps the flow
-    open: the next proof read and try of the end come `ciwait.POLL_S` later. `ready to merge` is the
-    news of a flow with no open problem only: a blocked story keeps the request a draft."""
-    flow, pr = conductor.flow, epicstory.pr_of(info)
-    key, held = (pr, head), conductor.end_held
-    if held and held[0] == key and common.now() - held[1] < ciwait.POLL_S:
-        return wait_epic(conductor, saved['ask']) if saved['ask'] else None
-    got = conductepicask.read_proof(flow, info, pr, head)
-    if got.kind != publishretry.DONE:
-        return unproved(conductor, info, saved, head, got)
-    conductpush.went_through(flow, EPIC)
-    found = got.out
-    if (info.get('epic') or {}).get('proof') != found:
-        with flows.edit_flow(flow) as fresh:
-            fresh['epic']['proof'] = found
-        info = flows.load_flow(flow)
-    conductfix.solve(flow, EPIC, conductrec.story(conductrec.read(flow), EPIC),
-                     conductepicask.CAN_MERGE)
-    if any(found['subject'] != EPIC for found in flowend.blocking(flow, info)):
-        stage(flow, epicstage.FINAL, f"{pr}: {verdict['why']}, but problems of the flow are open",
-              ref=PROBLEMS)
-    else:
-        stage(flow, epicstage.READY, f"{pr}: {verdict['why']}")
-    done = conductepicask.closed(conductor, info, saved)
-    conductor.end_held = None if done else (key, common.now())  # no host read in each pass
     return done

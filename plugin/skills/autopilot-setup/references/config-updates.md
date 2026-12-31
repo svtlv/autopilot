@@ -112,9 +112,8 @@ Without a reply within the response time:
    `AP config-changes --answer <id>=keep --answer <id>=keep`.
 2. Change no file.
 3. Continue the original request.
-4. Put the decision into the final report, under the decisions made without
-   the user: the changes, and "kept the built-in value". When the flow or
-   the session exists, log it:
+4. Log the decision when the flow or the session exists. The final report takes
+   it from the log, under the decisions made without the user:
    `AP log --flow <flow> --kind decision --by auto --text "<the changes>: kept" --question "<the question>" --waited 10`
    (a session: `AP log <session>` with the same flags). Before that, keep
    the line and log it after the start.

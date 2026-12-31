@@ -73,5 +73,5 @@ running with warnings. Then continue where the redesign was asked:
 | `autopilot` (full run) | Explain the new plan and the implement-or-stop decision (Steps 3–4), then the run. With `decide = 0`: the run at once |
 | `autopilot-run` | Show the new plan's digest, then the start question (`run_start`). With `decide = 0`: no question |
 
-Mention in the final report that the plan was redesigned from the original
-file, and keep the original untouched.
+Tell the user that the plan was redesigned from the original file, and keep
+the original untouched.

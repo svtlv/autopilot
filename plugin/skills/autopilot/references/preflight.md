@@ -251,7 +251,7 @@ last part of the message. Nothing follows the question.
   ask to run setup. Follow
   `../autopilot-setup/references/config-updates.md` (from the `autopilot`
   skill directory): one question for each topic. Without a reply, record
-  `keep`, change no file and put it into the final report.
+  `keep`, change no file and log it: the final report takes it from the log.
 - `doc_drift` (`cli_config.doc_drift`): the `--doc` list in `claude_args`
   names files that no longer exist (`missing`) or misses docs the Codex
   wrapper picks up from its folders (`unlisted`), so Claude and Codex calls

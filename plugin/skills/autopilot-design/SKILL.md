@@ -134,14 +134,14 @@ edit of the epic file.
 ## Step 3 — End the Flow
 
 The flow ends `done`, or `stopped` after a no, a `reject` or a stop of the user.
-Write the final report at each end, as "End the Flow" in `orchestrator.md` says
-("Reports for the User" in `report.md`):
+Each end gives one final report, and the driver makes its text. Show it as "The Final
+Report" in `report.md` says, and see "End the Flow" in `orchestrator.md`:
 
-| End | The report |
+| End | What it means |
 |---|---|
 | `done`, `complete` | The epic pull request is ready to merge. If a conflict or a failed check appears between `done` and the report, it is work to do, not an open item and not a question: correct it first |
-| `done`, `incomplete` | A problem is open: a story is blocked, the final checks failed, or the design stage had no result. Name each problem with the action of the user. A draft lists them when a story is merged |
-| `stopped` | After a no, name the epic file: it stays in `docs/designs/`, and no story starts |
+| `done`, `incomplete` | A problem is open: a story is blocked, the final checks failed, or the design stage had no result. The report names each problem with the action of the user. A draft lists them when a story is merged |
+| `stopped` | After a no, name the epic file below the report: it stays in `docs/designs/`, and no story starts |
 
 **Note:** `AP flow status --flow <flow>` gives `state` and `result`.
 

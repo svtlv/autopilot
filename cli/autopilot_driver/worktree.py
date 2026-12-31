@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 from . import common
-from .common import NO_WINDOW, read_json, state_root
+from .common import NO_WINDOW, read_dict, read_json, state_root
 
 
 def porcelain_paths(repo, strict=False, renamed=None):
@@ -93,7 +93,7 @@ def flow_baseline(flow):
     if not root.exists():
         return None
     for d in sorted(root.iterdir()):
-        meta = read_json(d / 'session.json', {}) or {}
+        meta = read_dict(d / 'session.json')
         if meta.get('flow') == flow and isinstance(meta.get('baseline'), dict):
             return meta['baseline']
     return None

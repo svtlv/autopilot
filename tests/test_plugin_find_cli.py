@@ -2,9 +2,9 @@
 
 The finder keeps the safety rules of `toolcheck.lookup`: it never starts a file of the checkout. The
 first class runs one table of cases through both lookups. The second class runs the finder as a
-process with a fake `autopilot` in a temporary folder. The classes `OlderCli` and `OlderCliStatus` read the
-documents of `plugin/skills/`: the finder accepts a CLI older than 1.3.0 or 1.4.0, so each
-instruction for a command of one of these versions checks the version first.
+process with a fake `autopilot` in a temporary folder. The classes `OlderCli`, `OlderCliStatus` and
+`OlderCliReport` read the documents of `plugin/skills/`: the finder accepts a CLI older than 1.3.0 or
+1.4.0, so each instruction for a command or an option of one of these versions checks the version first.
 
 Each folder comes from `tempfile.mkdtemp`. The fake CLI is a script with a `#!` line, or an
 `autopilot.cmd` on Windows. No test starts a real CLI of the user: the process of the finder has a
@@ -598,7 +598,7 @@ EXCEPTIONS = {
         'flow cleanup': 'a diagram of what the watchdog does itself'},
     ('autopilot/references/recovery.md', 'A CLI Older Than 1.3.0'): {
         'flow rebuild': 'says what the command of an older CLI does not do'},
-    ('autopilot/references/report.md', 'Gather'): {
+    ('autopilot/references/report.md', 'The JSON Form'): {
         'flow resume': 'quotes the action that a driver of 1.3.0 writes'},
     ('autopilot/references/response-times.md', 'Response Times'): {
         'flow resume': 'says what the driver does with the times of a question'},
@@ -730,64 +730,90 @@ class OlderCli(unittest.TestCase):
                          [('Two', ['flow pause'])])
 
 
-# `AP status` and the plugin options of `doctor` came with 1.4.0. The second form of `status` is a
-# row of a command table.
+# What came with 1.4.0: the command `AP status`, the plugin options of `doctor`, and the options `--text`
+# and `--group` of `AP report`. The second form of each command is a row of a command table.
 STATUS = re.compile(r'\bAP\s+status\b|(?<!flow )`status\s+\[?--flow\b'
                     r'|--plugin-(?:version|host|marketplace)\b')
-STATUS_CHECK = (CHECK[0], re.compile(r'\b1\.4\.0\b'))
-STATUS_OLDER = (*OLDER, '1.3.0')
+REPORT = re.compile(r'(?:\bAP\s+|`)report\b(?:(?!\bAP\b)[^`])*?--(?:text|group)\b')
+CHECK_14 = (CHECK[0], re.compile(r'\b1\.4\.0\b'))
+OLDER_14 = (*OLDER, '1.3.0')
 STATUS_EXCEPTIONS = {('autopilot/references/driver.md', 'Commands'): REFERENCE}
+REPORT_EXCEPTIONS = {('autopilot/references/driver.md', 'Commands'): REFERENCE}
 
 
-def late_status(body):
-    """The offsets of the instructions of 1.4.0 with no version check before them."""
-    return [m.start() for m in STATUS.finditer(body)
-            if not all(pattern.search(body, 0, m.start()) for pattern in STATUS_CHECK)]
+def late_uses(use, body):
+    """The offsets of the instructions that match `use` with no version check before them."""
+    return [m.start() for m in use.finditer(body)
+            if not all(pattern.search(body, 0, m.start()) for pattern in CHECK_14)]
 
 
-def status_sections():
-    """{(file, title): body} of each section with an instruction of 1.4.0."""
+def use_sections(use):
+    """{(file, title): body} of each section with an instruction that matches `use`."""
     return {(name, title): body for name, text in documents()
-            for title, body in sections(text) if STATUS.search(body)}
+            for title, body in sections(text) if use.search(body)}
 
 
-class OlderCliStatus(unittest.TestCase):
-    """The command `status` and the plugin options of `doctor` with a CLI that the finder accepts
-    and that is older than 1.4.0."""
+class OlderThan14:
+    """What came with 1.4.0, with a CLI that the finder accepts and that is older.
+
+    use: the pattern of an instruction; exceptions: its sections with no instruction; places: sections
+    that must have one; good and bad: texts for the test of the reader, after a version check and
+    without one."""
 
     def instructions(self):
-        found = {place: body for place, body in status_sections().items()
-                 if place not in STATUS_EXCEPTIONS}
-        for place in (('autopilot/references/monitoring.md', 'The Status of All Stories'),
-                      ('autopilot/references/preflight.md', 'Run the Check'),
-                      ('autopilot/references/preflight.md', 'The Skip Command'),
-                      ('autopilot-setup/SKILL.md', 'Stage 1 — Check')):
+        found = {place: body for place, body in use_sections(self.use).items()
+                 if place not in self.exceptions}
+        for place in self.places:
             self.assertIn(place, found)
         return found.items()
 
     def test_each_instruction_has_its_version_check_before_it(self):
-        late = [' | '.join(place) for place, body in self.instructions() if late_status(body)]
-        self.assertEqual(late, [], 'put `AP --version` and 1.4.0 before the instruction')
+        late = [' | '.join(place) for place, body in self.instructions() if late_uses(self.use, body)]
+        self.assertEqual(late, [], 'put `AP --version` and 1.4.0 before the command')
 
     def test_each_version_rule_covers_the_older_accepted_versions(self):
         for place, body in self.instructions():
-            check_version_rule(self, place, body, STATUS_OLDER)
+            check_version_rule(self, place, body, OLDER_14)
 
     def test_each_exception_entry_is_used(self):
-        self.assertEqual(sorted(set(STATUS_EXCEPTIONS) - set(status_sections())), [])
+        self.assertEqual(sorted(set(self.exceptions) - set(use_sections(self.use))), [])
 
     def test_the_reader_finds_a_late_check(self):
         check = 'Run `AP --version`. With CLI 1.4.0 or newer, '
-        self.assertEqual(late_status(check + 'run `AP status`.'), [])
-        self.assertTrue(late_status('Run `AP status`. Then ' + check))
-        self.assertTrue(late_status('Run `AP\n  status --flow F`.'))
-        self.assertTrue(late_status('| `status [--flow ID]` | the status |'))
-        self.assertFalse(late_status('Run `AP flow status --flow F`.'))
-        for option in ('--plugin-version', '--plugin-host', '--plugin-marketplace'):
-            with self.subTest(option=option):
-                self.assertTrue(late_status(f'Run `AP doctor {option} x`.'))
-                self.assertEqual(late_status(check + f'add `{option}`.'), [])
-        self.assertFalse(late_status('Run `claude --plugin-dir ./plugin`.'))
+        for text in self.bad:
+            with self.subTest(text=text):
+                self.assertEqual(late_uses(self.use, check + text), [])
+                self.assertTrue(late_uses(self.use, f'{text} Then {check}'))
+        for text in self.good:
+            with self.subTest(text=text):
+                self.assertFalse(late_uses(self.use, text))
+
+
+class OlderCliStatus(OlderThan14, unittest.TestCase):
+    """The command `status` and the plugin options of `doctor`."""
+    use, exceptions = STATUS, STATUS_EXCEPTIONS
+    places = (('autopilot/references/monitoring.md', 'The Status of All Stories'),
+              ('autopilot/references/preflight.md', 'Run the Check'),
+              ('autopilot/references/preflight.md', 'The Skip Command'),
+              ('autopilot-setup/SKILL.md', 'Stage 1 — Check'))
+    bad = ('run `AP status`.', 'run `AP\n  status --flow F`.', '| `status [--flow ID]` | the status |',
+           'run `AP doctor --plugin-version x`.', 'run `AP doctor --plugin-host x`.',
+           'run `AP doctor --plugin-marketplace x`.')
+    good = ('Run `AP flow status --flow F`.', 'Run `claude --plugin-dir ./plugin`.')
+
+
+class OlderCliReport(OlderThan14, unittest.TestCase):
+    """The options `--text` and `--group` of the command `report`. Its JSON form is older."""
+    use, exceptions = REPORT, REPORT_EXCEPTIONS
+    places = (('autopilot/references/report.md', 'The Final Report'),)
+    bad = ('run `AP report --flow F --text`.', 'run `AP report --flow F\n  --group`.',
+           '| `report [SESSION] [--flow ID] [--text \\| --group]` | the report |')
+    good = ('Run `AP report --flow F`.', 'Run `AP report --flow F`, then `AP log S --text T`.',
+            '```\nAP report --flow F\nAP log S --text T\n```')
+
+    def test_one_section_gives_the_command(self):
+        """The other documents link to it, so the check of the version is in one place."""
+        self.assertEqual([place for place, _ in self.instructions()], list(self.places))
 
 
 def section_of(name, title):

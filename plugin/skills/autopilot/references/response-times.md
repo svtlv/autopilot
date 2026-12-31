@@ -286,5 +286,5 @@ question takes any text.
 
 A reply after the default was taken cannot change that prompt. Say what
 was chosen and when, then apply the wish at the next chance: revise the
-draft, edit the plan before the run, stop the run, or note it for the
-report. A late "stop" stops the run (`AP stop`).
+draft, edit the plan before the run or stop the run. With no such chance, say
+that the wish has no effect now. A late "stop" stops the run (`AP stop`).

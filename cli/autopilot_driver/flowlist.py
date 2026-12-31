@@ -8,12 +8,13 @@ A flow is active (`flow_activity`) while it has an active claim, an open questio
 story with work left. A `done` flow has no activity. A `paused` flow has none too: its questions wait,
 and only the owner goes on with it.
 
-Layer: it imports `common`, `flowdone` and `flows`. `hooks` and `cli` import it.
+Layer: it imports `common`, `flowdone` and `flows`. `hooks`, `flowgroup`, `statustext` and
+`cli` import it.
 """
 from pathlib import Path
 
 from . import common
-from .common import read_json
+from .common import read_dict
 from .flowdone import WORK_LEFT
 from .flows import (
     DONE, FlowError, flow_sessions, HELD_STATES, load_flow, queue_summary, run_flow_command,
@@ -25,7 +26,7 @@ def sessions_by_flow(limit=200):
     root = common.state_root() / 'sessions'
     out = {}
     for d in sorted(root.iterdir(), reverse=True)[:limit] if root.exists() else []:
-        meta = read_json(d / 'session.json', {}) or {}
+        meta = read_dict(d / 'session.json')
         if meta.get('flow'):
             out.setdefault(meta['flow'], []).insert(0, session_entry(d, meta))
     return out

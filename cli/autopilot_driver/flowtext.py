@@ -9,7 +9,7 @@ from .common import one_line
 from .flows import DONE, story_label
 from .timing import clock, NOT_ASKED
 
-FLOW_DONE = 'FLOW done · write the final report, if it is not written · start no new watcher'
+FLOW_DONE = 'FLOW done · start no new watcher'
 
 
 def tag(meta, info=None, waiting_qid=None):
@@ -186,6 +186,8 @@ def flow_text(out):
     lines = [' · '.join(head), *news_lines(out, block=True), *wake_lines(out)]
     if out.get('question'):
         lines += question_lines(out['question'])
+    if out.get('report_line'):  # one time for each end of the flow (`reportline`)
+        lines.append(out['report_line'])
     if out.get('state') == DONE:
         lines.append(FLOW_DONE)
     elif out.get('heartbeat'):

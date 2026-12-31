@@ -16,8 +16,9 @@ from .remotes import repo_url
 def record_simple(flow, **published):
     """Record the pull request of a simple flow in flow.json (`publish`): flow cleanup asks for
     its state. `draft` is there when this publish wants a draft: the end of the flow keeps it.
-    `ready` is there when it wants one and the request is not a draft. A
-    complex flow and a flow without flow.json record nothing: False."""
+    `ready` is there when it wants one and the request is not a draft.
+    `stayed_draft` is there when it wants none and the request is a draft (`finalpr.clear` removes
+    it). A complex flow and a flow without flow.json record nothing: False."""
     if simple_flow(flow) is None:
         return False
     try:

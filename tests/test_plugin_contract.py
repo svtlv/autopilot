@@ -361,7 +361,8 @@ CONTRACT = {
     ('quota-probe',): parse(f'{LIVE}: may make one model call', ['--cli', '--session']),
     ('recommend',): run(['--prompt', '--reason', '--text'], **{'': [
         'ok', 'recommended', 'auto_answer_in_s']}),
-    ('report',): parse('builds the final report of a flow: needs a finished flow', ['--flow']),
+    ('report',): parse('builds the final report of a flow: needs a finished flow',
+                       ['--flow', '--group', '--text']),
     ('resume',): parse(f'{LIVE}: restarts a runner'),
     ('run',): parse(f'{LIVE}: starts the plan runner',
                     ['--flow', '--max-restarts', '--new-worktree', '--plan', '--step']),
