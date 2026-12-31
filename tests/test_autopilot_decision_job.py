@@ -339,6 +339,16 @@ class SecretTest(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(secret_in(f'x {value} y', found), 'secret-value')
 
+    def test_a_query_value_of_letters_and_a_short_path_stay_secrets(self):
+        home = tempfile.mkdtemp(prefix='ap-decision-job-')
+        url = 'https://hooks.example.test/api/v1?key=AbcDefGhiJkl'
+        Path(home, 'config').write_text(f'notify_webhook_urls = {url}\n', encoding='utf-8')
+        with unittest.mock.patch.dict(os.environ, {'RALPHEX_CONFIG_DIR': home}):
+            found = decidejob.known_secrets(None)
+        for value in ('AbcDefGhiJkl', 'api/v1'):
+            with self.subTest(value=value):
+                self.assertEqual(secret_in(f'x {value} y', found), 'secret-value')
+
     def test_known_secrets_skips_an_unreadable_config(self):
         home = tempfile.mkdtemp(prefix='ap-decision-job-')
         os.mkdir(os.path.join(home, 'config'))  # a folder, not a config file

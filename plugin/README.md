@@ -79,6 +79,24 @@ The skills do the same work as before. The command is in the CLI, so it needs CL
 minimum CLI version of the plugin stays 1.1.0. The rules are in
 [driver.md](skills/autopilot/references/driver.md), "The Message Bus".
 
+## What Is New in 2.27.1
+
+Version 2.27.1 comes with a change of the driver. A failed notification of ralphex prints a
+warning with the request URL, and this URL can be a webhook URL or hold the bot token. The
+driver now writes `[hidden]` in place of the notification secrets when it reads the runner
+output. It does not hide a very short value, or a plain word that a line shows without its
+full URL.
+
+```
+runner output ─► secret filter ─► output.log, events, failure reasons, reports, diagnosis text
+```
+**Note:** all runner text goes through the filter first, so each later reader gets clean text.
+
+The filter is in the CLI, so it needs CLI 1.5.0. The minimum CLI version of the plugin stays
+1.1.0. An older CLI does not hide these secrets. A secret that an old log already holds stays
+there, so change that secret. The rules are in "Secrets in Runner Output" of
+`skills/autopilot/references/driver.md`.
+
 ## What Is New in 2.27.0
 
 Version 2.27.0 makes the chat only a relay. In a flow, the chat runs an `AP` command, shows

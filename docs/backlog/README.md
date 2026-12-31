@@ -14,8 +14,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
    The conductor merges a story only after the checks of its commit (Story 14). The manual command does not.
 7. [Keep a separate runner account on a manual `AP resume`](20261207-autopilot-resume-moves-separate-runner.md) (P2).
    With no account switch, the session can move to the account of the command.
-8. [Keep notification secrets of a run log out of the chat](20261207-autopilot-runner-log-notification-secrets.md) (P2).
-   A send error can contain a webhook URL. Keep this requirement separate from the repository classifier guard.
 9. [Count an answer in the session inbox as not final in the prompt check of a decision](20261210-autopilot-decision-check-inbox-answer.md) (P2).
    A correct answer of a decision model can settle `gave-up` before the supervisor reads its inbox.
 10. [Show the flow live in the orchestrator chat, for each host](20261210-autopilot-live-flow-view-in-chat.md) (P2).
@@ -171,6 +169,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A conductor that waits for CI has no session, so the question can recommend an upgrade.
 81. [Keep a running flow alive through `brew upgrade`](20261230-autopilot-brew-upgrade-removes-the-folder-of-a-running-flow.md) (P2).
     Homebrew removes the old version folder, and the recommendation to continue does not stop the user.
+82. [Read the folder of `--config-dir` for the known secrets of a decision](20261231-autopilot-known-secrets-miss-config-dir.md) (P3).
+    `decidejob.known_secrets` reads the default global config only, so it can miss a secret of that folder.
 
 ## Not worth doing now (`worth: no`)
 
