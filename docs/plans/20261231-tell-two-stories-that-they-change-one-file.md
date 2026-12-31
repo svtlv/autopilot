@@ -175,11 +175,11 @@ conductor (stage change) ┴─► read Git ─► live record ─► compare wi
 - Modify: `AGENTS.md`, `README.md`, `plugin/README.md`, `docs/releases/v1.5.0.md`
 - Modify: the two `plugin.json` files, `metadata.version` of each `SKILL.md`
 
-- [ ] `AGENTS.md`: only `busoverlap` posts overlap messages. A new move of checkout files passes `otherflows.left`. A new kind of flow file record goes into `otherflows`.
-- [ ] Describe the overlap message and the file rule in `docs/releases/v1.5.0.md`, and in the READMEs where they describe the bus and parallel flows.
-- [ ] Raise the plugin version by one minor number above the version of the branch.
-- [ ] Replace the old plugin version (2.28.0 now) also in the two tables of `README.md`, and in the table, the text and the diagram of `docs/releases/v1.5.0.md`. `scripts/validate_plugins.py` checks only the two manifests.
-- [ ] Run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`: they must pass before task 7.
+- [x] `AGENTS.md`: only `busoverlap` posts overlap messages. A new move of checkout files passes `otherflows.left`. A new kind of flow file record goes into `otherflows`.
+- [x] Describe the overlap message and the file rule in `docs/releases/v1.5.0.md`, and in the READMEs where they describe the bus and parallel flows.
+- [x] Raise the plugin version by one minor number above the version of the branch.
+- [x] Replace the old plugin version (2.28.0 now) also in the two tables of `README.md`, and in the table, the text and the diagram of `docs/releases/v1.5.0.md`. `scripts/validate_plugins.py` checks only the two manifests.
+- [x] Run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`: they must pass before task 7.
 
 ### Task 7: Verify acceptance criteria
 
