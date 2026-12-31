@@ -2,7 +2,7 @@
 
 ## Overview
 
-The driver ends an external review that stops on a Codex usage limit. The run then continues with no external review. Source: Story 2 of `docs/designs/20261229-let-autopilot-do-all-the-work-of-a-flow.md`.
+The driver ends an external review that stops on a Codex usage limit. The run then continues with no external review. Source: Story 2 of `docs/designs/completed/20261229-let-autopilot-do-all-the-work-of-a-flow.md`.
 
 | Codex limit in the external review | `rule: skip-review` | Today | After this plan |
 |---|---|---|---|

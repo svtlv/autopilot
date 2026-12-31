@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 1 of `docs/designs/20261229-let-autopilot-do-all-the-work-of-a-flow.md`. The epic gate must finish all its work on the final request before the flow is `done`. It also fixes four known faults in the same gate.
+This plan is Story 1 of `docs/designs/completed/20261229-let-autopilot-do-all-the-work-of-a-flow.md`. The epic gate must finish all its work on the final request before the flow is `done`. It also fixes four known faults in the same gate.
 
 ```
 CI record says `ready`

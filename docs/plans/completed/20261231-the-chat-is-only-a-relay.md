@@ -2,7 +2,7 @@
 
 ## Overview
 
-This is Story 7 of `docs/designs/20261229-let-autopilot-do-all-the-work-of-a-flow.md`. It includes the change requests c1, c4, c5 and c9 of the user.
+This is Story 7 of `docs/designs/completed/20261229-let-autopilot-do-all-the-work-of-a-flow.md`. It includes the change requests c1, c4, c5 and c9 of the user.
 
 In a flow, the chat does only three things: it runs an `AP` command, shows its text, and relays a question or an answer. The driver writes all text that the user reads.
 
