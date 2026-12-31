@@ -9,12 +9,12 @@ The texts hold ids and fixed words only, never repository text.
 of the epic step recommends the option that lets the flow go on, and a timer takes it one time. Only
 `epic-user` has no such option.
 
-Layer: it imports `ciwait`, `conductfail`, `conductfix`, `conductpush`, `epicstory`, `flows`,
-`prhost`, `retry` and `simplestory`. Only `conductstory`, `conductend`, `conductepicask`,
+Layer: it imports `ciwait`, `conductfail`, `conductfix`, `conductpush`, `conductrec`, `epicstory`,
+`flows`, `prhost`, `retry` and `simplestory`. Only `conductstory`, `conductend`, `conductepicask`,
 `conductepicend`, `conductepicpush`, `conductepic` and `publishretry` import it.
 """
 from . import (
-    ciwait, conductfail, conductfix, conductpush, epicstory, flows, prhost, retry, simplestory)
+    ciwait, conductfail, conductfix, conductpush, conductrec, epicstory, flows, prhost, retry, simplestory)
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -117,6 +117,22 @@ def epic_fix_text(why, flow):
             MERGE: f'The final pull request of the epic of flow {flow} has a conflict with its '
                    'base, and no fix attempt is left.'}[why]
     return f'{text} Stop the flow, or try again?'
+
+
+def cause_of(why, flow, sid):
+    """The error text of the limit question of the fix cycle `why` of the story or the epic: the names
+    of the failed checks, or the conflict files of the story. None for another question."""
+    if why == CI:
+        rec = conductrec.read(flow)
+        entry = conductrec.commit(rec, (conductrec.story(rec, sid)['ci'] or {}).get('sha')) or {}
+        names, text = [row.get('name') for row in entry.get('failures') or ()], 'failed checks'
+    elif why == MERGE:
+        step = ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+        names, text = step.get('conflicts') or (), 'files with a conflict'
+    else:
+        return None
+    names = [name for name in names if name]
+    return f"{text}: {', '.join(names)}" if names else None
 
 
 def ask_text(why, flow, sid):

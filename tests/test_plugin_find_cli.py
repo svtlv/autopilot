@@ -731,11 +731,13 @@ class OlderCli(unittest.TestCase):
                          [('Two', ['flow pause'])])
 
 
-# What came with 1.4.0: the command `AP status`, the plugin options of `doctor`, and the options `--text`
-# and `--group` of `AP report`. The second form of each command is a row of a command table.
+# What came with 1.4.0: the command `AP status`, the plugin options of `doctor`, the options `--text`
+# and `--group` of `AP report`, and the option `--group` of `AP mark-reported`. The second form of each
+# command is a row of a command table.
 STATUS = re.compile(r'\bAP\s+status\b|(?<!flow )`status\s+\[?--flow\b'
                     r'|--plugin-(?:version|host|marketplace)\b')
-REPORT = re.compile(r'(?:\bAP\s+|`)report\b(?:(?!\bAP\b)[^`])*?--(?:text|group)\b')
+REPORT = re.compile(r'(?:\bAP\s+|`)(?:report\b(?:(?!\bAP\b)[^`])*?--(?:text|group)'
+                    r'|mark-reported\b(?:(?!\bAP\b)[^`])*?--group)\b')
 CHECK_14 = (CHECK[0], re.compile(r'\b1\.4\.0\b'))
 OLDER_14 = (*OLDER, '1.3.0')
 STATUS_EXCEPTIONS = {('autopilot/references/driver.md', 'Commands'): REFERENCE}
@@ -804,17 +806,27 @@ class OlderCliStatus(OlderThan14, unittest.TestCase):
 
 
 class OlderCliReport(OlderThan14, unittest.TestCase):
-    """The options `--text` and `--group` of the command `report`. Its JSON form is older."""
+    """The options `--text` and `--group` of the command `report`, and `--group` of `mark-reported`.
+    The JSON form of the report and the mark of one flow are older."""
     use, exceptions = REPORT, REPORT_EXCEPTIONS
     places = (('autopilot/references/report.md', 'The Final Report'),)
     bad = ('run `AP report --flow F --text`.', 'run `AP report --flow F\n  --group`.',
-           '| `report [SESSION] [--flow ID] [--text \\| --group]` | the report |')
+           '| `report [SESSION] [--flow ID] [--text \\| --group]` | the report |',
+           'run `AP mark-reported --flow F --group`.', 'run `AP mark-reported --flow F\n  --group`.')
     good = ('Run `AP report --flow F`.', 'Run `AP report --flow F`, then `AP log S --text T`.',
-            '```\nAP report --flow F\nAP log S --text T\n```')
+            '```\nAP report --flow F\nAP log S --text T\n```', 'Run `AP mark-reported --flow F`.',
+            'Run `AP mark-reported --flow F`. The option `--group` is for more flows.')
 
     def test_one_section_gives_the_command(self):
         """The other documents link to it, so the check of the version is in one place."""
         self.assertEqual([place for place, _ in self.instructions()], list(self.places))
+
+    def test_a_report_and_its_mark_have_the_same_flows(self):
+        """A group report with the mark of one flow would give each other report a second time."""
+        body = section_of(*self.places[0])
+        for report, mark in (('--text', ''), ('--group', ' --group')):
+            self.assertIn(f'| `AP report --flow <flow> {report}` | '
+                          f'`AP mark-reported --flow <flow>{mark}` |', body)
 
 
 def section_of(name, title):

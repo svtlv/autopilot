@@ -85,8 +85,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   The clean-up saves no removal by hand, so the report still asks the owner to remove the branch.
 - [Remove an empty worktree folder that comes back after its removal](20261229-autopilot-folder-made-again-after-a-removal.md) (P3).
   The clean-up does not look again at finished work, so an empty folder that is made again stays.
-- [Let autopilot do all the work of a flow, so the chat only runs commands and shows text](20261229-autopilot-chat-is-only-a-relay.md) (P1).
-  After `done`, the chat still corrects conflicts of the final request.
 - [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
   Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
 - [Keep no session `running` after its output reader ends](20261229-autopilot-output-reader-ends-on-a-state-write.md) (P2).
@@ -95,6 +93,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Its journal ends with no request, and the host can open one later.
 - [Check the launch of the report model with a real Claude Code](20261231-autopilot-report-model-real-claude-check.md) (P2).
   Only a fake `claude` ran with the flags, and the help text permits built-in MCP servers and plugins.
+- [Run one real epic with a chat at a low reasoning effort](20261231-autopilot-relay-real-chat-check.md) (P2).
+  Only a test acted as the chat. The owner does this check after the release of CLI 1.4.0.
+- [Keep the files of another flow in the checkout when a flow moves its own files](20261231-autopilot-parallel-flows-move-files.md) (P2).
+  `design start` of an epic also takes the plan of a SIMPLE flow that waits in the same checkout, and its run cannot start.
 
 ## Later (`worth: later`)
 

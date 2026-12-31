@@ -166,7 +166,7 @@ def prompt_closed(rec, _result):
 
 def design_ready(rec, _result):
     """`fixed` of `design-format`: `design check` calls the epic ready."""
-    ready = design.check_design(subject_path(rec))['verdict'] == 'ready'
+    ready = design.check_design(subject_path(rec), full=True)['verdict'] == 'ready'
     return (True, None) if ready else (False, 'design')
 
 

@@ -26,8 +26,8 @@ from autopilot_driver import (  # noqa: E402
     backlog, cihost, ciwait, common, conductasks, conductend, conductepic, conductepicask,
     conductepicpush, conductfix, conductpr, conductprompt, conductpush, conductrec, decidecheck,
     epicdirty, epicready, epicstage, epicstory, epicsync, finalpr, flowdone, flowend, flows, journal,
-    mergedrequest, openmerge, prhost, publishretry, publishwrites, questions, remotes, reportfacts,
-    retry, steps)
+    mergedrequest, openmerge, prhost, publishretry, publishwrites, qcontext, questions, remotes,
+    reportfacts, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -1189,6 +1189,7 @@ class ProofCase(PushedCase):
         why, q = self.epic_ask()
         self.assertEqual((why, self.flow_proof()), ('epic-user', ('active', {})))
         self.assertIn('lacks a part', q['question'])
+        self.assertEqual(q['context']['happened'], qcontext.EPIC[conductasks.MERGED_PARTS].happened)
         self.assertIsNone(self.step())  # it waits for the answer
         self.assertEqual((self.untouched(), len(self.open_questions())), (before, 1))
         return q
@@ -1407,6 +1408,8 @@ class Proof(ProofCase):
         why, q = self.epic_ask()
         self.assertEqual((why, len(reads), self.flow_proof()[0]), ('epic-user', 2, 'active'))
         self.assertIn('cannot prove', q['question'])
+        self.assertEqual(q['context']['happened'], qcontext.EPIC[conductasks.UNPROVED].happened)
+        self.assertTrue(q['context']['error'])
         patcher.stop()
         self.answer(q, TRY_AGAIN)
         self.is_proven()
@@ -2443,6 +2446,7 @@ class Checks(GateCase):
                      if found['class'] == conductasks.PROOF]
         self.assertEqual(problem['action'], f'{prhost.REOPEN}: {EPIC_PR}')
         self.assertEqual(q['question'], conductasks.epic_text('epic-user', self.flow))
+        self.assertTrue(q['context']['error'])
         self.assertIsNone(self.step())
         self.head_checks(run_check('SUCCESS'))
         self.answer(q, TRY_AGAIN)
@@ -2522,6 +2526,7 @@ class UserPush(GateCase):
         """The push did not come in: the question `epic-publish`, and no model."""
         why, q = self.epic_ask()
         self.assertEqual((why, self.decisions(event)), ('epic-publish', [ref]))
+        self.assertTrue(q['context']['error'])
         self.assertEqual((len(self.notes(conductepicpush.NOT_TAKEN)),
                           self.notes(conductepicpush.PUSHED)), (1, []))
         return q

@@ -458,8 +458,15 @@ on the CLI defaults, and the run continues.
                                                           │
                                      recommend long context ─► apply after task-done ─► next task routed
 ```
-**Note:** a fallback costs only the model choice; the work goes on.
-Fix the config between tasks, never inside one.
+**Note:** a fallback costs only the model choice; the work goes on. The lower line is for
+a run with no flow: change the config between tasks, never inside one.
+
+**In a flow, show the line only.** Post the `⚠ Router fallback` line in the update block, as
+each update line. Recommend nothing and change no config: the run goes on, and the final
+report names the fallback. The long-context keys are a setting of the owner (the setup
+skill, `reconfigure`).
+
+With no flow, do these steps:
 
 1. Post the `⚠ Router fallback` line once. Do not stop or restart the run.
 2. Recommend the long-context keys ("Long Context" in the setup skill's

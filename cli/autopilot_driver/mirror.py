@@ -35,8 +35,8 @@ FENCE = 'AUTOPILOT_MIRROR_FENCE'
 MIRRORED = {
     'flows': ('flow.json', ('flow.json', 'decisions.jsonl', 'backlog.json', 'seen.json',
                             'accepted-design.md', 'wake.json', 'conductor.json',
-                            'changes.jsonl', 'epic-explain.md', 'pr-body.md', 'side.json',
-                            'retry.json', 'explanation.md'),
+                            'changes.jsonl', 'epic-explain.md', 'epic-seen.md', 'pr-body.md',
+                            'side.json', 'retry.json', 'explanation.md'),
               ('questions', 'ops', 'backlog')),
     'sessions': ('session.json', ('session.json', 'state.json', 'decisions.jsonl', 'guard.json',
                                   'switch.json', 'chat-account.json', 'draft.md',
@@ -46,8 +46,9 @@ MIRRORED = {
 # changes/<id>/<story>.md), and plain folders of plain files one level deeper
 # (decisions/<id>/out/result.json, merges/<id>/files/<hash>-app.py.staged)
 NESTED = {'flows': ('decisions', 'changes', 'merges')}
-# kind: the mirrored files with a number in the name: the plan explanation of each round
-NUMBERED = {'flows': re.compile(r'plan-explain-[0-9]+\.md')}
+# kind: the mirrored files with a number in the name: the plan of each round and its explanation,
+# and the explanation of each draft
+NUMBERED = {'flows': re.compile(r'(?:plan-explain|plan-round|draft-explain|blocked)-[0-9]+\.md')}
 DAMAGED_SUFFIX = '.damaged'  # the damaged record that a restore keeps: decision.json.damaged
 
 _mirrors = {}  # state folder of a flow or session: its mirror folder

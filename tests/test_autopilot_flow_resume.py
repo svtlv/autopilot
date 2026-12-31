@@ -27,9 +27,9 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 import autopilot_epicgit  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changeresume, changerun, changes, cihost, cli, common, conductentry, conductlaunch, conductor,
-    conductprompt, conductrec, conductsimple, conductstart, conductstory, decide, decideask, decidecheck, decidejob, decidelost,
+    conductprompt, conductrec, conductreview, conductsimple, conductstart, conductstory, decide, decideask, decidecheck, decidejob, decidelost,
     decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowhalt, flowreopen,
-    flowresume, flows, guard, journal, qnudge, questions, sessions, side, simpledecide, simpleexplain,
+    flowresume, flows, guard, journal, qnudge, qsource, questions, sessions, side, simpledecide, simpleexplain,
     steps, wakeplan, watchdogjob, worktree)
 from autopilot_driver.answers import prompt_key  # noqa: E402
 from autopilot_driver.supervisor.pause import PAUSE_WAIT  # noqa: E402
@@ -239,15 +239,12 @@ class DesignReview(ResumeCase):
         self.epic = self.repo / EPIC_REL
         self.epic.parent.mkdir(parents=True, exist_ok=True)
         self.epic.write_text('# Epic\n', encoding='utf-8')
-        self.me = types.SimpleNamespace(flow=self.flow)
 
     def review(self):
-        details = self.state / 'explain.md'
-        details.write_text('the epic\n', encoding='utf-8')
-        return questions.add(**epicexplain.design_question(self.flow, EPIC_REL, details))['qid']
+        return questions.add(**epicexplain.design_question(self.flow, EPIC_REL))['qid']
 
     def find(self):
-        return conductor.Conductor.find_review(self.me, self.epic)
+        return conductreview.find_review(self.flow, qsource.read_source(self.epic)[1])
 
     def test_a_rejected_review_is_asked_again(self):
         qid = self.review()
@@ -467,6 +464,7 @@ class Reask(ResumeCase):
         self.assertEqual(len(added), 1)
         self.assertNotIn(added[0], (old, None))
         self.assertEqual(self.question(added[0])['question'], decideask.lost_text(lost))
+        self.assertIn('lost the record', self.question(added[0])['context']['happened'])
         self.assertEqual(
             common.read_json(decide.folder(self.flow, rec['id']) / 'replaced.json')['question'],
             added[0])
@@ -614,11 +612,9 @@ class Open(CommandCase):
         epic = self.repo / EPIC_REL
         epic.parent.mkdir(parents=True, exist_ok=True)
         epic.write_text('# Epic\n', encoding='utf-8')
-        details = self.state / 'explain.md'
-        details.write_text('the epic\n', encoding='utf-8')
 
         def add():
-            return questions.add(**epicexplain.design_question(self.flow, EPIC_REL, details))['qid']
+            return questions.add(**epicexplain.design_question(self.flow, EPIC_REL))['qid']
         old = add()
         conductrec.update(self.flow, stage='design-review', step='review', review_qid=old,
                           check={'file': EPIC_REL, 'verdict': 'ready', 'decision': None})
@@ -628,8 +624,7 @@ class Open(CommandCase):
         self.resume_flow()
         rec = self.record()
         self.assertEqual((rec['step'], rec['review_qid']), ('review', None))
-        finder = types.SimpleNamespace(flow=self.flow)
-        self.assertIsNone(conductor.Conductor.find_review(finder, epic))
+        self.assertIsNone(conductreview.find_review(self.flow, qsource.read_source(epic)[1]))
         self.assertNotEqual(add(), old)
 
     def test_a_paused_flow_keeps_its_open_question_and_its_id(self):
@@ -1494,13 +1489,14 @@ class Folders(SessionCase):
 
         def again():
             return conductstart.folder_again(self.flow, '1', str(one), step['branch'],
-                                             lambda why: {'asked': why})
+                                             lambda why, error: {'asked': why, 'error': error})
         self.assertEqual(again(), (True, None))
         self.assertTrue((one / PLAN_REL).is_file())
         shutil.rmtree(one)
         git(self.repo, 'worktree', 'prune')
         git(self.repo, 'branch', '-q', '-D', step['branch'])
-        self.assertEqual(again(), (False, {'asked': 'branch-gone'}))
+        self.assertEqual(again(), (False, {'asked': 'branch-gone', 'error': (
+            f"the branch {step['branch']} of the removed worktree {one} is gone")}))
         self.assertFalse(one.exists())
 
 

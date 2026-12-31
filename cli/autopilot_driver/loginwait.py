@@ -20,7 +20,7 @@ import re
 import shutil
 import tempfile
 
-from . import account, common, guard, hostenv, questions, toolcheck, tools
+from . import account, common, guard, hostenv, qcontext, questions, toolcheck, tools
 from .flows import flow_questions, load_flow, unanswered
 from .quotadisk import iso_epoch
 from .sessions import ENDED
@@ -152,7 +152,7 @@ def ask(flow, tool, record, keep):
         # `recovery`: a critical question, so an agent never answers it unshown. With no
         # recommendation it has no default
         qid = qid or questions.add(flow, SENDER, text, 'the run is paused until the login works',
-                                   'recovery', kind='question')['qid']
+                                   'recovery', kind='question', context=qcontext.login(tool))['qid']
         keep(qid)
         return qid
 

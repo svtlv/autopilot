@@ -15,13 +15,13 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_autopilot import fake_ssh, python_tool  # noqa: E402
-from test_autopilot_design import COMPLETE  # noqa: E402
+from test_autopilot_design import COMPLETE, OLD  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cicommit, ciwait, common, conductasks, conductci, conductepic, conductpush, conductrec,
-    decidecheck, designstart, epicdirty, epicmerge, flowclean, flowdone, flows, hostenv, journal,
-    netwait, place, prhost, publish, publishrecord, rebuild, remotes, report, reportfacts, steps,
-    termreport)
+    decidecheck, design, designstart, epicdirty, epicmerge, flowclean, flowdone, flows, hostenv,
+    journal, netwait, place, prhost, publish, publishrecord, rebuild, remotes, report, reportfacts,
+    steps, termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -363,6 +363,15 @@ class EpicRepo(FlowRepo):
 
     def final_journal(self, flow):
         return journal.ops_dir(flow=flow) / 'final-request.json'
+
+
+class OldEpic(EpicRepo):
+    def test_an_accepted_epic_without_the_parts_for_the_owner_still_starts(self):
+        self.assertEqual(design.check_design('epic.md', OLD.encode(), full=True)['verdict'],
+                         'redesign')
+        flow, _ = self.start(OLD)
+        self.assertEqual({s['state'] for s in flows.load_flow(flow)['steps'].values()}, {'queued'})
+        self.assertTrue(self.remote_sha(EPIC))
 
 
 class Slots(EpicRepo):

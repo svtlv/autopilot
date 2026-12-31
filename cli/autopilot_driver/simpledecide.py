@@ -24,6 +24,8 @@ Rules:
   by its sender, its text and its details file. The file has the number of the round, so a question
   of an older round never matches. A question that is there before the record has any place is of a
   plan that a new one replaced: the round gets the next number, so an old yes starts no run.
+- A plan that changes while the question is open gets a new explanation in the same question
+  (`qexplain.refresh`), with the places of the question. The run uses the plan as it is then.
 - `revise` in the record is the open round: the text of the user, the question for it (`ask`), the
   decision (`ref`), the one before it (`after`) and the answer that a follow-up applies. One write
   opens the round and counts it (`revisions`). A decision starts only when `ref` is empty, after a
@@ -50,15 +52,15 @@ Rules:
 
 Layer: it imports `changeresume`, `changerun`, `changes`, `common`, `conductanswer`,
 `conductprompt`, `conductrec`, `conductstop`, `conductstory`, `decide`, `decidebudget`, `epicexplain`,
-`flowdone`, `flows`, `place`, `publishretry`, `questions`, `retry`, `simpleexplain`, `simplestory`,
-`timing` and `worktree`. Only `conductsimple` imports it.
+`flowdone`, `flows`, `place`, `publishretry`, `qexplain`, `questions`, `retry`, `simpleexplain`,
+`simplestory`, `timing` and `worktree`. Only `conductsimple` imports it.
 """
 from pathlib import Path
 
 from . import (
     changeresume, changerun, changes, common, conductanswer, conductprompt, conductrec,
     conductstop, conductstory, decide, decidebudget, epicexplain, flowdone, flows, publishretry,
-    questions, retry, simpleexplain, timing)
+    qcontext, qexplain, questions, retry, simpleexplain, timing)
 from .place import implementation_place
 from .simplestory import SIMPLE_ID, step_of
 from .worktree import flow_baseline
@@ -126,7 +128,7 @@ def no_place(conductor, found):
     """No place can hold the run: the driver question. After `Try again` or a free reply (`I committed
     the files`), the next pass looks for a place again (`conductstory.wait_ask`)."""
     note(conductor.flow, 'no place can hold the run of the flow', found['why'])
-    return conductstory.ask(conductor, SIMPLE_ID, NO_PLACE, asks=ASKS)
+    return conductstory.ask(conductor, SIMPLE_ID, NO_PLACE, asks=ASKS, error=found['why'])
 
 
 # the stage `explain` -----------------------------------------------------------------------------
@@ -149,13 +151,14 @@ def explain(conductor, story, info):
         args = simpleexplain.decide_question(flow, rel, details, found)
         if args is None:
             return no_place(conductor, found)
-        simpleexplain.write_explain(flow, rel, n, found)
+        explained = qexplain.of_plan(flow, rel, n, found)
         conductrec.update_story(
             flow, SIMPLE_ID, explain=str(details),
             places=[kept(option, info) for option in simpleexplain.usable_places(found)])
         if decide.flow_quiet(flow):  # right before: questions.add reopens a done flow
             return quiet(conductor)
-        qid = questions.add(**args)['qid']
+        qid = questions.add(**args, explain=explained,
+                            context=qcontext.implement(args['options']))['qid']
     conductrec.update_story(flow, SIMPLE_ID, question=qid, stage='decide')
     note(flow, f'asked the implement question {qid}', f'the plan {rel} is ready and {details.name} '
          'explains it', question=qid)
@@ -175,7 +178,10 @@ def follow(conductor, story, info, check):
     q = conductprompt.find_question(flow, qid)
     left = plan_changes(flow, story, info)
     if q is not None and flows.unanswered(q):
-        return withdraw(flow, qid, left) if left else None
+        if left:
+            return withdraw(flow, qid, left)
+        qexplain.refresh(flow, qid)  # the user can change the plan while the question is open
+        return None
     answer = conductprompt.chosen(q)
     if answer is None:  # cancelled, or its file is gone: nobody agreed to the run
         conductrec.update_story(flow, SIMPLE_ID, question=None, stage='explain',
@@ -353,6 +359,7 @@ def ask_change(conductor, story, check):
             details = simpleexplain.explain_path(flow, n)  # the explanation that the user saw
             qid = questions.add(flow, epicexplain.SENDER, text, CHANGE_REASON,
                                 conductprompt.DRIVER_KEY, kind='question',
+                                context=qcontext.change_text(),
                                 details_file=str(details) if details.is_file() else None)['qid']
         save(flow, revision, ask=qid)
         note(flow, f'asked the question {qid}: what must change in the plan', 'the answer `Revise '

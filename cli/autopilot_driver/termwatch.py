@@ -257,7 +257,7 @@ class Watcher:
         """Print a question. `question shown` starts its timer, the first time only, and gives the
         text with the recommended answer and the time of the default."""
         qid = q['qid']
-        if q['reminder'] and qid == self.asked:
+        if q['reminder'] and qid == self.asked and not q.get('changed'):
             self.say(f'Reminder: question {qid} still waits for you. '
                      + qshow.default_line(q['default_in_s']))
             return

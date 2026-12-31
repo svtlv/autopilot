@@ -4,6 +4,11 @@ Stay with the session until it ends. Post updates only when something
 happened: the driver turns every milestone into one fixed line, and the
 chat shows those lines, never a status on a schedule.
 
+This file is for a run or a plan with no flow. In a flow, the chat is only a relay:
+it runs `AP flow next`, shows the text and relays the questions ("Watch the Flow" and
+"Relay a Question" in `orchestrator.md`). For a flow, use these parts of this file only:
+"The Last Message Stays", "Token Budget", "Update Formats" and "Monitoring a Flow".
+
 ## The Loop
 
 ```
@@ -38,8 +43,8 @@ order:
 
 ```
 notice ─► cat the output ─► other tool calls (checks, answers) ─► start AP next
-       ─► last message: the update lines in one text block, then 1 to 3
-          plain sentences, then a question ─► end the turn
+       ─► last message: the update lines in one text block, then a question
+          ─► end the turn
 ```
 **Note:** the update lines come last, after every tool call. No tool call
 comes after them, not even a check that the watcher holds the run.
@@ -65,6 +70,10 @@ more). Wake it only for news:
   the foreground with `--timeout 1` when the text is not enough.
 
 ## Unattended Defaults
+
+This part is for a run or a plan with no flow: its chat selects the recommendations. In
+a flow, the driver does this, and the chat only relays each question ("Relay a Question"
+in `orchestrator.md`).
 
 Every question gets a recommended answer and a response time from the
 policy in `response-times.md` (10 min for planner questions, 30 min for the
@@ -147,11 +156,16 @@ the same way, so a run's chat is a clean timeline.
 Never rewrite an update line into a sentence. Never shorten it or drop
 its model, effort, `how`, steps or `Plan:`/`Done:` line. The Output
 Language rules do not apply to these lines: they are driver output, like
-an error message. Put nothing above the block. Add 1 to 3 short plain
-sentences below it: what the lines mean, what comes next, and whether a
-question is open. A reply to the user or a decision goes below the block
-too. A question stays last. Post the lines also when the same wake runs other
-commands, in the last message ("The Last Message Stays"). The `Stop` hook checks this: a
+an error message. Put nothing above the block. What stands below it depends on the
+work:
+
+| Work | Below the block |
+|---|---|
+| A flow | Nothing of the chat. Only the question, as its last part |
+| A run or a plan with no flow | 1 to 3 short plain sentences: what the lines mean, what comes next, and whether a question is open |
+
+A reply to a message of the user goes below the block too. A question stays last.
+Post the lines also when the same wake runs other commands, in the last message ("The Last Message Stays"). The `Stop` hook checks this: a
 line that is not in the last message, or that is in it but outside a `text`
 block, blocks the end of the turn once ("Hooks" in `control.md`). Do not
 paraphrase `activity`, add "still working" lines or post the task list
@@ -198,6 +212,9 @@ section starts and no box is open, the line is `▶ All tasks done; checking the
 plan, then reviews`. Reviews get one line
 each, and commits outside tasks (review fixes) get their own line.
 
+The column "Extra from the agent" is for a run or a plan with no flow. In a flow, post
+the line as it is and add nothing.
+
 | Event | Line starts with | Extra from the agent |
 |---|---|---|
 | `task-start`, `phase-start`, `all-tasks-done` | `▶` | None |
@@ -222,18 +239,24 @@ each, and commits outside tasks (review fixes) get their own line.
 | `waiting` | (no line) | Ask the question per "Unattended Defaults" |
 
 When the user asks "what is it doing now?", run `AP wait <session> --timeout 1`
-in the foreground and answer from its `activity` in plain words. That is the only time `activity` reaches the chat.
+in the foreground and answer from its `activity` in plain words. That is the only time
+`activity` reaches the chat. For a flow, show the text of the status command instead
+("The Status of All Stories").
 
 Final report: always, whatever the outcome, per `report.md`.
 
 ## Failure Triage
 
+This part is for a run or a plan with no flow. In a flow, the driver recovers its
+sessions. The chat acts only on the lines of `flow next` ("Watch the Flow" in
+`orchestrator.md`).
+
 | Report | Action |
 |---|---|
 | `limit` event / `limit` field set | Not a failure: the runner or the driver is waiting on purpose. Report it per `limits.md`; never stop or restart a quiet limited run. |
-| `failed` with category `limit` | The wait for the limit ended, or the reset comes after `usage_wait`: see "Long Limits" in `limits.md`. In a flow, the conductor asks the user. |
+| `failed` with category `limit` | The wait for the limit ended, or the reset comes after `usage_wait`: see "Long Limits" in `limits.md`. |
 | `failed` | Show `last_error` and `recent_errors` in one or two lines, then recover on your own per `recovery.md`: apply the known fix or diagnose, log it, start again with the same `--flow`. Stop only when recovery needs the user or the 3 rounds are used. |
-| `lost` | The supervisor died; nothing failed. Do what the last lines of `AP next` say ("A Lost Supervisor" below). In a flow, run `AP flow recover --flow <flow>` ("After a Kill" in `recovery.md`). |
+| `lost` | The supervisor died; nothing failed. Do what the last lines of `AP next` say ("A Lost Supervisor" below). |
 | `failed` with category `network` | No network for `network_wait` (24 h by default). When the network is on, run `AP resume <session>`. Change no plan and no code. |
 | `failed` with category `login` | No login for `login_wait` (24 h by default). The user logs in. Then run `AP resume <session>`. |
 | `agent-ended` event | Not a failure: the run goes on by itself. |
@@ -256,7 +279,7 @@ once:
 |---|---|
 | `resume: run AP resume <session> now` | Run it at once. Then watch the session that it returns: `AP next <new session>`. |
 | `RESUMED as <new session>` | The watchdog or another chat resumed it, and the session goes on. Watch the new session: `AP next <new session>`. |
-| `no resume yet, the user must look first: <reason>` | Do not run `AP resume`. Ask the user with the recovery question of "Exact Resume Lost" in `recovery.md`. |
+| `no resume yet, the user must look first: <reason>` | Do not run `AP resume`. Show the user the reason and the step of "Exact Resume Lost" in `recovery.md`. |
 | `no resume needed: <reason>` | Do not run `AP resume` and ask no question. A stop, an end or a newer session is the reason. For a newer session, watch that one. |
 
 **Note:** the watchdog can resume the same session at the same time. Only one
@@ -267,8 +290,8 @@ continues too. Commit nothing and edit no plan first.
 
 ## Delegating to Subagents
 
-When the host supports subagents, delegate work that does not need the
-user's attention and can run beside the monitor loop:
+For a run with no flow, when the host supports subagents, delegate work that does not
+need the user's attention and can run beside the monitor loop:
 
 - **Failure diagnosis.** After a `failed` report, or when the same error
   appears twice, start a read-only subagent with the log path, the plan path
@@ -293,17 +316,17 @@ above stays the same:
 |---|---|
 | `AP next <session>` | `AP flow next --flow <flow>` |
 | Update lines as written | Update lines with a tag: `[Story 3: UserService · run] ✓ Task 2/5 done ...`, or `[plan] ...` for a session without a story |
-| `PROMPT <kind> (id N)` | `QUESTION <qid> (from <worker>, Story 3: UserService, <kind>)`: relay it ("Relay a Question" in `orchestrator.md`) |
+| `PROMPT <kind> (id N)` | `QUESTION <qid> (from <worker>, Story 3: UserService, <kind>)`: relay it with its full text. Judge nothing ("Relay a Question" in `orchestrator.md`) |
 | `FAILED`, `LOST` | `LOST`, `QUIET WORKER`: run `AP flow recover --flow <flow>` ("Recover the Flow" in `orchestrator.md`) |
 | `ACCOUNT CHANGED` with a `next:` line | `ACCOUNT CHANGED` with one line for each session ("After an Account Change" in `orchestrator.md`) |
 | — | `Story 3: UserService: planning → running` goes in the block. `FLOW stopping → stopped` stays outside it |
 | — | `• Change ...`, `✓ Change ...`, `✗ Change ...`: post each in the block, with the other update lines ("Change Requests" in `orchestrator.md`) |
-| — | `SIDE s1 started ...`, `SIDE s1 ended ...`: the line stays outside the block. `ended` means `AP side show`, relay, then `AP side done` ("Side Work" in `orchestrator.md`) |
+| — | `SIDE s1 started ...`, `SIDE s1 ended ...`: the line stays outside the block. `ended` means `AP side show`, show its `text`, then `AP side done` ("Side Work" in `orchestrator.md`) |
 | — | `LIMIT`, `WAKE`: the wake-up at a limit reset ("The Wake Path" in `orchestrator.md`) |
 
 `flow next` holds routine lines for up to 30 minutes ("Grouped Updates" in
-`driver.md`). Post the tagged lines as they are, with their tag, in one block
-("Watch the Flow" in `orchestrator.md`). The `next`
+`driver.md`). Post the tagged lines as they are, with their tag, in one block, and add
+no sentences ("Watch the Flow" in `orchestrator.md`). The `next`
 text of a story session names the story too: `session <id> · Story 3:
 UserService · run · running` and `[Story 3: UserService] ...` lines. Only the
 orchestrator writes to the user.

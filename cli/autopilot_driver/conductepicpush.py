@@ -69,8 +69,9 @@ def take(conductor, story, info, ask):
         if not epicsync.take_push(flow, info):
             return None
     except conductpush.REFUSALS as exc:
-        conductprompt.note(flow, NOT_TAKEN, conductprompt.problem_of(exc, ''))
-        return ask(EPIC_PUBLISH)
+        problem = conductprompt.problem_of(exc, '')
+        conductprompt.note(flow, NOT_TAKEN, problem)
+        return ask(EPIC_PUBLISH, error=problem)
     head = epicstory.head_of(info)
     if not conductprompt.logged(flow, kind='note', text=PUSHED, reason=head):
         conductprompt.note(flow, PUSHED, head)

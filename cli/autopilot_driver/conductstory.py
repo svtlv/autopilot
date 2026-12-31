@@ -271,7 +271,7 @@ def plan_session(conductor, sid, wt, story, rec, info, start, done):
         if problem:
             note(flow, f'the conductor could not finish the start of the plan session {first} '
                        f'of {name_of(sid)}', problem)
-            ask(conductor, sid, 'plan-start')
+            ask(conductor, sid, 'plan-start', error=problem)
             return None  # its supervisor did not start: the driver question waits
         conductrec.update_story(flow, sid, plan_session=first)
         if found:
@@ -307,7 +307,7 @@ def start_plan(conductor, sid, wt, info, desc=None, block=''):
     other = conductstart.wrong_folder(flow, sid, wt) if info.get('rebuilt') else None
     if other:  # another branch can be in the folder since the stage `worktree`
         note(flow, f'the conductor could not start the plan session of {name_of(sid)}', other)
-        ask(conductor, sid, 'plan-start')
+        ask(conductor, sid, 'plan-start', error=other)
         return None
     try:
         with contextlib.redirect_stdout(out), decide.in_folder(wt):
@@ -315,9 +315,9 @@ def start_plan(conductor, sid, wt, info, desc=None, block=''):
                                        list(info.get('cli_args') or ()), desc=desc, block=block)
     except FAILED_STARTS as exc:
         sys.stdout.write(out.getvalue())
-        note(flow, f'the conductor could not start the plan session of {name_of(sid)}',
-             problem_of(exc, out.getvalue()))
-        ask(conductor, sid, 'plan-start')
+        problem = problem_of(exc, out.getvalue())
+        note(flow, f'the conductor could not start the plan session of {name_of(sid)}', problem)
+        ask(conductor, sid, 'plan-start', error=problem)
         return None
     sys.stdout.write(out.getvalue())
     note(flow, f'the conductor started the plan session {first} of {name_of(sid)}',
@@ -337,7 +337,7 @@ def plan_done(conductor, sid, wt, newest, st):
              f'plan check: {verdict}')
         return None
     note(flow, f'the plan of story {sid} fails plan check', f'plan check: {verdict}')
-    return ask(conductor, sid, 'plan', newest)
+    return ask(conductor, sid, 'plan', newest, error=f'plan check: {verdict}')
 
 
 def follow(flow, sid, field, session, newest=None):
@@ -444,9 +444,8 @@ def start_run(conductor, sid, step, story, info, extra=(), plan=None, refused=No
     runner flags (a recovery of an old limit rule run: no external review). plan: the plan of an
     open run-step journal (a recovery): the run goes on with it, though the saved path may have
     changed since. With no such plan, a rebuilt story with no plan session is checked first
-    (`conductstart.rebuilt_run`),
-    and each other story of a rebuilt flow must have its branch in the folder. refused: why the
-    run of an open journal must not start."""
+    (`conductstart.rebuilt_run`), and each other story of a rebuilt flow must have its branch in the
+    folder. refused: why the run of an open journal must not start."""
     flow, out = conductor.flow, io.StringIO()
     cli_args = runcmd.with_flags(list(info.get('cli_args') or ()), extra)
     wt = step.get('worktree') or '.'
@@ -466,7 +465,7 @@ def start_run(conductor, sid, step, story, info, extra=(), plan=None, refused=No
             why = f'{other}, then answer {TRY_AGAIN}.' if other else why
     if why := refused or why:
         note(flow, f'the conductor could not start the run of story {sid}', why)
-        ask(conductor, sid, 'run-start')
+        ask(conductor, sid, 'run-start', error=why)
         return None
     try:
         with contextlib.redirect_stdout(out), decide.in_folder(wt):
@@ -474,10 +473,10 @@ def start_run(conductor, sid, step, story, info, extra=(), plan=None, refused=No
     except FAILED_STARTS as exc:
         # the error can quote the name of the plan or a heading of it
         shown = changecheck.shown_text(out.getvalue(), info['repo'])
+        problem = changecheck.shown_text(problem_of(exc, shown), info['repo'])
         sys.stdout.write(shown)
-        note(flow, f'the conductor could not start the run of story {sid}',
-             changecheck.shown_text(problem_of(exc, shown), info['repo']))
-        ask(conductor, sid, 'run-start')
+        note(flow, f'the conductor could not start the run of story {sid}', problem)
+        ask(conductor, sid, 'run-start', error=problem)
         return None
     sys.stdout.write(out.getvalue())
     note(flow, f"the conductor started the run {started['session']} of story {sid}",
@@ -498,10 +497,10 @@ def recommended(flow, sid, options, on):
     return on if on and (task or options[on - 1] != PLAN_AGAIN) else None
 
 
-def ask(conductor, sid, why, session=None, asks=ASKS):
+def ask(conductor, sid, why, session=None, asks=ASKS, error=None):
     """Ask the driver question `why` of the story once (an open one is reused); only this story
-    waits. asks: the options, the reason and the option of the SIMPLE story of each. When a timer took
-    its option before, no question comes, and the next pass ends the flow."""
+    waits. asks: the options, the reason and the option of the SIMPLE story of each. error: the error for
+    its context. When a timer took its option, no question comes, and the next pass ends the flow."""
     flow, (options, reason, on) = conductor.flow, asks[why]
     if conductrec.is_taken(conductrec.read(flow), sid, why):
         return conductgiveup.give_up(conductor, sid, f'{reason}; {conductgiveup.AGAIN}', why)
@@ -509,7 +508,8 @@ def ask(conductor, sid, why, session=None, asks=ASKS):
     qid = conductprompt.driver_question(
         flow, conductasks.stage_text(why, flow, sid, session), options,
         reason if held else conductstop.reason_of(flow, sid, reason), about=f' of {name_of(sid)}',
-        recommend=None if held else recommended(flow, sid, options, on), never=held)
+        recommend=None if held else recommended(flow, sid, options, on), never=held,
+        why=why, sid=sid, session=session, error=error)
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': session})

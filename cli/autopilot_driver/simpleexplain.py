@@ -1,37 +1,48 @@
 """The texts of a SIMPLE flow for the user (Story 15), with no model: the plan explanation, the
 decide question and the pull request body.
 
-The driver writes the compact report from `hosts.md` without starting a model.
 The files are in the flow folder:
 
     plan-explain-<n>.md   the explanation of round n: one more for each `Revise the plan`
+    plan-round-<n>.md     the plan of round n as the owner saw it last
     pr-body.md            the text of the pull request
 
     plan file ─► write_explain ─► decide_question ─► (the run) ─► pr_body ─► `publish`
 
 Note: the driver writes the explanation before the question, and the body before the publish. Both
-read the plan file at that time.
+read the plan file at that time. A plan that changes while its question is open gets a new explanation
+of the same round (`qexplain`).
+
+The owner decides from the explanation alone, so it holds each part of the plan for the owner in
+full: the Overview, the Context, the parts of `OWNER_RE`, each task with its files and its steps,
+the tests, the run, the decisions made without the user, and the Post-Completion as the actions of
+the owner. From round 2, and for a plan that changed after the owner saw it, it also names what changed
+since the last explanation. It has a link to each other part of the plan. `qexplain` uses the same text
+for the draft of a plan, with no part about the run.
 
 The parts of a plan come from the grammar of the runner (`plancheck.parse_plan`) and from the form
-of the planner: the `Overview` section, the `**Files:**` block of each task and the `Files
-involved` item. A missing part gives a short fixed line, so no file is ever empty. The fixed text
-is in ASD-STE100 style; the text from the plan stays as the plan has it.
+of the planner: its `##` sections, the `**Files:**` block of each task and the `Files involved`
+item. A missing part gives a short fixed line, so no file is ever empty. The fixed text is in
+ASD-STE100 style; the text from the plan stays as the plan has it, with no secret (`ini.scrub`).
 
 The caller gives the place: the result of `place.implementation_place`. So the explanation, the
 question and the run use the same one.
 
-Layer: it imports `common`, `conductpr`, `design`, `epicexplain`, `flows`, `layout`, `place`,
-`plancheck` and `simplestory`. Its callers are the passes of the conductor over a SIMPLE flow.
+Layer: it imports `common`, `conductpr`, `design`, `epicexplain`, `flows`, `ini`, `layout`, `place`,
+`plancheck` and `simplestory`. Its callers are the passes of the conductor over a SIMPLE flow,
+`qexplain` and `reportinput`.
 """
 import re
 from pathlib import Path
 
-from . import common, conductpr, design, epicexplain, flows, layout, plancheck, simplestory
+from . import common, conductpr, design, epicexplain, flows, ini, layout, plancheck, simplestory
 from .common import one_line
-from .epicexplain import cell, link
+from .epicexplain import cell, count, link
 from .place import plan_heading, run_work
 
-EXPLAIN = 'plan-explain-{}.md'  # one file for each round (`mirror.NUMBERED` has the same form)
+# one file of each for each round (`mirror.NUMBERED` has the same forms)
+EXPLAIN = 'plan-explain-{}.md'
+ROUND = 'plan-round-{}.md'
 BODY = 'pr-body.md'
 QUESTION = 'Implement the plan now?'
 REVISE = 'Revise the plan'
@@ -39,8 +50,18 @@ STOP = 'Stop here'
 END = '(autopilot)'  # the last line of the pull request text
 BODY_HEAD = ('| Task | Title | State |', '|---|---|---|')
 NO_PLAN = 'The plan file is not in the run folder: see the commits of the branch.'
+NOT_READ = '# The {}\n\nThe driver cannot read the {} file. Read it before the answer.\n'
+NO_PART = 'The plan gives no text for this part.'
+NO_STEPS = 'The plan gives no steps for this task.'
+BEFORE = 'the last explanation'
 OVERVIEW = r'overview\b'
-NAMES_SHOWN = 3   # files of one task in the task table
+# the parts with their own place in the explanation, each with the pattern of its heading
+PARTS = {'Overview': OVERVIEW, 'Context': r'context\b',
+         'Validation commands': r'validation commands?\b',
+         'Post-Completion': r'post[- ]?completion\b'}
+# a `##` part that the owner also needs, when the plan has it
+OWNER_RE = re.compile(r'(?:goals?|non[- ]?goals?|today|current state|after|target|risks?|decisions?'
+                      r'|(?:open|settled) questions?)\b')
 MOVES_SHOWN = 10  # files that move to a new worktree
 # a log line that is no choice; the notes of the driver are in the table of a plan
 NOT_CHOICES = tuple(kind for kind in epicexplain.NOT_CHOICES if kind != 'note')
@@ -124,7 +145,8 @@ def involved(text):
 
 def read_tasks(text):
     """The tasks of the plan as the runner reads them (`plancheck.parse_plan`: `id`, `title`,
-    `line`, `boxes`, `done`), each one with `files` (`file_items`) and `checks`, its test steps."""
+    `line`, `boxes`, `done`), each one with its text (`body`, up to the line `end`), its `files`
+    (`file_items`) and its test steps (`checks`)."""
     lines, tasks = text.splitlines(), plancheck.parse_plan(text)[0]
     ends = [task['line'] - 1 for task in tasks[1:]] + [len(lines)]
     for task, end in zip(tasks, ends):
@@ -135,7 +157,7 @@ def read_tasks(text):
             body.append(line)
         boxes = [plancheck.CHECKBOX_RE.match(line)
                  for _number, line, fenced in plancheck.scan(body) if not fenced]
-        task['files'] = file_items(body)
+        task.update(body=body, end=task['line'] + len(body), files=file_items(body))
         task['checks'] = [box.group(2) for box in boxes
                           if box and plancheck.TEST_WORDS_RE.search(box.group(2))]
     return tasks
@@ -155,19 +177,48 @@ def listed(names, limit):
                                                               else '')
 
 
-def count(number, word):
-    return f'{number} {word}' + ('' if number == 1 else 's')
+def part_lines(lines, name):
+    return epicexplain.part_lines(lines, name, PARTS)
 
 
-def task_rows(tasks, rel):
-    rows = ['| Task | Title | Files | Steps |', '|---|---|---|---|']
+def without_tasks(lines, tasks):
+    """lines with an empty line in place of each line of a task: the numbers stay. A plan can have
+    its tasks directly below the Overview."""
+    lines = list(lines)
     for task in tasks:
-        names = list(dict.fromkeys(name for _change, name in task['files']))
-        done = f" ({task['done']} done)" if task['done'] else ''
-        rows.append('| ' + ' | '.join([
-            link(rel, task['line'], cell(task['id'])), cell(task['title']),
-            cell(listed(names, NAMES_SHOWN)), f"{task['boxes']}{done}"]) + ' |')
-    return rows
+        lines[task['line'] - 1:task['end']] = [''] * (task['end'] - task['line'] + 1)
+    return lines
+
+
+def more_parts(lines, rel, tasks):
+    """What the explanation does with each `##` part that is not in PARTS (lines: the plan
+    `without_tasks`): (the full text of the ones for the owner, the text before the tasks, a link
+    to each other one)."""
+    spans = epicexplain.part_spans(lines, PARTS).values()
+    heads = [head for head in design.headings(lines) if head[1] <= 2]
+    owner, before, links = [], [], []
+    for (at, level, words), end in zip(heads, [*(h[0] for h in heads[1:]), len(lines)]):
+        if level == 1 or any(start <= at < stop for start, stop, _level in spans):
+            continue
+        text = epicexplain.moved(lines[at + 1:end], 2)
+        if OWNER_RE.match(design.plain_title(words)):
+            owner += ['', f'## {one_line(words)}', '', *(text or [NO_PART])]
+        elif any(at < task['line'] - 1 < end for task in tasks):
+            before += text
+        else:
+            links.append(link(rel, at + 1, one_line(words)))
+    return owner, before, links
+
+
+def task_lines(tasks, rel):
+    """Each task in full, as the plan has it: its files, its steps and its other text."""
+    out = []
+    for task in tasks:
+        head = link(rel, task['line'], f"Task {one_line(task['id'])}")
+        done = f" ({task['done']} of {task['boxes']} steps done)" if task['done'] else ''
+        out += ['', f"### {head} — {one_line(task['title'])}{done}", '',
+                *(epicexplain.moved(task['body'], 3, 3) or [NO_STEPS])]
+    return out
 
 
 def file_rows(tasks, context):
@@ -189,21 +240,42 @@ def file_rows(tasks, context):
 
 
 def check_rows(tasks):
-    rows = [f"| {cell(task['id'])} | {cell(step)} |" for task in tasks for step in task['checks']]
+    rows = [f"| {cell(task['id'])} | {cell(step, None)} |"
+            for task in tasks for step in task['checks']]
     return (['| Task | Test step |', '|---|---|'] + rows) if rows else []
 
 
-def decision_rows(flow):
-    """The decisions of the flow and of its plan sessions that the user did not make, with the
-    notes of the driver. `epicexplain.decision_rows` reads the log of an epic and of its design
-    sessions, so it has none of a plan session."""
-    rows = [epicexplain.choice_row(what, by, why) for _t, what, by, why in
-            epicexplain.logged_choices(flow, is_plan_session, NOT_CHOICES)]
-    return (['| Decision | By | Why |', '|---|---|---|'] + rows) if rows else []
+def check_lines(tasks, commands, rows):
+    """The tests of the plan: its validation commands and the test steps of its tasks (rows)."""
+    out = ['The runner runs these commands to check the work:', '', *commands] if commands else []
+    if rows:
+        out += ['', *rows] if out else rows
+    bare = [task['id'] for task in tasks if not task['checks']]
+    if rows and bare:
+        out += ['', f"Tasks with no test step: {one_line(', '.join(bare))}."]
+    return out or ['The plan has no test steps.']
 
 
-def is_plan_session(meta):
-    return meta.get('kind') == 'plan' and simplestory.of_story(meta, simplestory.SIMPLE_ID)
+def decision_rows(flow, story=simplestory.SIMPLE_ID):
+    """The decisions of the flow and of the plan sessions of this story that the user did not make,
+    with the notes of the driver. `epicexplain.decision_lines` reads the log of an epic and of its
+    design sessions, so it has none of a plan session.
+
+    The log of an epic has the lines of each story, so a story of an epic gets only the lines and
+    the questions of its own plan sessions."""
+    def of_story(meta):
+        return meta.get('kind') == 'plan' and simplestory.of_story(meta, story)
+
+    root = common.state_root() / 'sessions'
+    sessions = {entry['session'] for entry in flows.flow_sessions(flow)
+                if of_story(common.read_dict(root / entry['session'] / 'session.json'))}
+    asked = {q['qid'] for q in flows.flow_questions(flow) if q.get('session') in sessions}
+
+    def own(entry):
+        return story == simplestory.SIMPLE_ID or entry.get('session') in sessions \
+            or entry.get('qid') in asked
+
+    return epicexplain.choice_rows(epicexplain.logged_choices(flow, of_story, NOT_CHOICES, own))
 
 
 def place_text(option, info):
@@ -256,68 +328,109 @@ def path_of(tasks, info, base):
     return ' ─► '.join(['plan', count(len(tasks), 'task'), 'reviews', *ends])
 
 
-def render(flow, info, path, rel, text, place):
-    """The text of the explanation of the plan file path (its text: text)."""
-    tasks, rows = read_tasks(text), decision_rows(flow)
-    goal = epicexplain.first_sentences(overview(text))
-    lines = text.splitlines()
-    files, tests = file_rows(tasks, involved(text)), check_rows(tasks)
+def run_lines(tasks, info, path, place):
+    """The run of the plan: its way to the end, its place and the publish."""
     base, moves = base_of(info, path, place), moves_of(place)
+    out = ['```', path_of(tasks, info, base), '```', '',
+           '**Note:** each arrow points to the next step. The runner makes one commit for each '
+           'task. The reviews start after the last task.', '', *place_rows(place, info)]
+    if moves:
+        out += ['', f"Files that move to the new worktree: {listed(moves, MOVES_SHOWN)}."]
+    return [*out, '', publish_text(info, base)]
+
+
+def place_line(place, info):
     best = next((option for option in place['options']
                  if option['option'] == place['recommended']), None)
+    return f'- **Place: {one_line(place_text(best, info))}**, recommended.' if best else \
+        '- **Place: none**. The run cannot start now.'
+
+
+def change_part(seen, text):
+    """(the line of the summary, the part) about the changes from the plan text seen to text."""
+    changes, number = epicexplain.change_lines(seen, text)
+    if not number:
+        return f'- **No part changed** since {BEFORE}.', []
+    return (f"- **{count(number, 'part')} changed** since {BEFORE}.",
+            ['', f'## What changed since {BEFORE}', '', epicexplain.CHANGE_NOTE, *changes])
+
+
+def render(flow, info, path, rel, text, place=None, seen=None, story=simplestory.SIMPLE_ID,
+           name='plan'):
+    """The text of the explanation of the plan file path (its text: text).
+
+    place: where the run can work, or None for a draft: its text has no part about the run. seen:
+    the plan of the round before, or None. story: the story whose decisions the text gives. name:
+    what the last link opens."""
+    tasks, rows = read_tasks(text), decision_rows(flow, story)
+    lines = without_tasks(text.splitlines(), tasks)
+    owner, before, links = more_parts(lines, rel, tasks)
+    files, tests = file_rows(tasks, involved(text)), check_rows(tasks)
     tested = sum(1 for task in tasks if task['checks'])
-    first = tasks[0]['line'] if tasks else None
-    out = [f'# {one_line(plan_heading(path) or Path(rel).stem)}', '',
-           goal or f'The plan {rel} has no Overview text. Read the plan file for its purpose.',
-           '', '## Summary', '',
-           f"- **{link(rel, epicexplain.section_line(lines, OVERVIEW), 'Goal')}**, " + (
-               'the first two sentences of this file.' if goal else 'not found in the plan.'),
-           f"- **{link(rel, first, count(len(tasks), 'task'))}**, with "
-           f"{count(sum(task['boxes'] for task in tasks), 'step')}. "
+    out = [f'# {one_line(plan_heading(path) or Path(rel).stem)}', '', '## Summary', '',
+           f"- **{link(rel, tasks[0]['line'] if tasks else None, count(len(tasks), 'task'))}**, "
+           f"with {count(sum(task['boxes'] for task in tasks), 'step')}. "
            'The runner does one task at a time.',
            f"- **{count(len(files[2:]), 'file')}** in the file lists of the plan.",
            f"- **{count(len(tests[2:]), 'test step')}**, in {tested} of the "
            f"{count(len(tasks), 'task')}.",
-           f'- **Place: {one_line(place_text(best, info))}**, recommended.' if best else
-           '- **Place: none**. The run cannot start now.',
-           f"- **{count(len(rows[2:]), 'decision')} made without the user**, in the last part.",
-           '', '## Explanation', '', '### The Tasks', '']
-    out += task_rows(tasks, rel) if tasks else ['The plan has no tasks.']
-    out += ['', '### The Files', '']
-    out += files or ['The plan names no files.']
-    out += ['', '### The Tests', '']
-    out += tests or ['The plan has no test steps.']
-    bare = [task['id'] for task in tasks if not task['checks']]
-    if tests and bare:
-        out += ['', f"Tasks with no test step: {one_line(', '.join(bare))}."]
-    out += ['', '### The Run', '', '```', path_of(tasks, info, base), '```', '',
-            '**Note:** each arrow points to the next step. The runner makes one commit for each '
-            'task. The reviews start after the last task.', '']
-    out += place_rows(place, info)
-    if moves:
-        out += ['', f"Files that move to the new worktree: {listed(moves, MOVES_SHOWN)}."]
-    out += ['', publish_text(info, base), '', '### Decisions Made Without the User', '']
-    out += rows or ['No decision was made without the user.']
-    out += ['', f'[Read the full plan](<{path.as_posix()}>).', '']
-    return '\n'.join(out)
+           *([place_line(place, info)] if place else []),
+           f"- **{count(len(rows[2:]), 'decision')} made without the user**."]
+    if seen is not None:
+        line, changes = change_part(seen, text)
+        out += [line, *changes]
+    for part in ('Overview', 'Context'):
+        out += ['', f'## {part}', '', *(part_lines(lines, part) or [NO_PART])]
+    out += [*owner, '', '## The tasks', *(['', *before] if before else [])]
+    out += task_lines(tasks, rel) if tasks else ['', 'The plan has no tasks.']
+    out += ['', '## The tests', '',
+            *check_lines(tasks, part_lines(lines, 'Validation commands'), tests)]
+    out += ['', '## The files', '', *(files or ['The plan names no files.'])]
+    if place:
+        out += ['', '## The run', '', *run_lines(tasks, info, path, place)]
+    out += ['', '## Decisions made without the user', '',
+            *(rows or ['No decision was made without the user.'])]
+    out += ['', '## Your actions after the run', '',
+            *(part_lines(lines, 'Post-Completion') or ['The plan names no action for you.'])]
+    if links:
+        out += ['', f"The plan also has these parts, which are not in this text: "
+                    f"{', '.join(links)}."]
+    out += ['', f'[Read the full {name}](<{path.as_posix()}>).', '']
+    return '\n'.join(map(ini.scrub, out))  # line by line: a value ends at the end of its line
 
 
-def write_explain(flow, plan, n, place):
+def round_path(flow, n):
+    """The copy of the plan of round n that the owner saw last (`qexplain.save_seen`). Before the
+    first show, it is the plan that the explanation of the round describes."""
+    return common.flow_dir(flow) / ROUND.format(n)
+
+
+def round_before(flow, n):
+    """The plan text of the last round before round n, or None. A round with no question
+    (`decide = 0`) has no copy."""
+    texts = (epicexplain.kept_text(round_path(flow, k)) for k in range(n - 1, 0, -1))
+    return next((text for text in texts if text is not None), None)
+
+
+def write_explain(flow, plan, n, place, shown=False):
     """Write the explanation of the plan file for round n; returns its path as text.
 
     plan is absolute or relative to the repository of the flow, and place is the result of
     `place.implementation_place`. The same plan, place and decision log give the same bytes, so a
     conductor that starts again can write the file again. A missing or unreadable plan still gives
-    a short file that says so.
+    a short file that says so. The copy of the plan is for the next round, which names its changes.
+    shown: the owner saw this round already. Its copy stays then, and the text names the changes since
+    that copy.
     """
     info = flows.load_flow(flow) or {}
     repo = info.get('repo') or '.'
     path, rel = Path(repo) / plan, Path(layout.repo_relative(repo, str(plan))).as_posix()
     text = read_text(path)
+    if text is not None and not shown:
+        common.atomic_write(round_path(flow, n), text)
     target = explain_path(flow, n)
-    common.atomic_write(target, f'# The plan {rel}\n\nThe driver cannot read the plan file. '
-                                'Read the plan file before the answer.\n' if text is None
-                        else render(flow, info, path, rel, text, place))
+    common.atomic_write(target, NOT_READ.format(f'plan {rel}', 'plan') if text is None else render(
+        flow, info, path, rel, text, place, round_before(flow, n + 1 if shown else n)))
     return str(target)
 
 

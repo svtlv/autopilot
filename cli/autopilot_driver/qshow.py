@@ -3,12 +3,15 @@
 The chat shows every timed question as plain text, as the last part of its last message. The
 driver builds that text (plain_form), so every host shows the same form. The user replies
 with a number or with words, and parse_reply reads the reply (question answer --reply).
-This module imports only common and timing: questions.py imports it, not the reverse.
+A question about a file has the full explanation of this file before its question line
+(`qsource.explanation`). The reply to an unclear answer and to `wait` has the form only.
+The form has the context of the question (`qcontext`): what happened, why now, the effect of each
+answer and the effect of no reply. The short block of an open question (`open_block`) has none.
+This module imports only common, qsource and timing: questions.py imports it, not the reverse.
 """
 import re
-from pathlib import Path
 
-from . import timing
+from . import qsource, timing
 from .common import DRAFT_ACTIONS, one_line, OTHER, YESNO
 
 MORE_MINUTES = 30  # what the reply `wait` adds
@@ -16,6 +19,7 @@ WORDS_MORE = ('wait', 'more time')
 WORDS_NEVER = ('never', 'no auto-answer')
 WORDS_DEFAULT = ('recommended', 'default')
 YES, NO = ('yes', 'y'), ('no', 'n')
+WAITS = 'The question has no time limit. The driver waits for your answer.'  # the effect of no reply
 CRITICAL = ('triage', 'design', 'decide', 'limit', 'recovery')  # policy keys the user must see
 LABELS = (  # (pattern of the sender label, who waits)
     (r'(design|simple)-\d+(?:-r\d+)?', 'The {0} worker waits for this answer'),
@@ -82,6 +86,41 @@ def numbered(options):
     return [f'  {i}. {one_line(o)}' for i, o in enumerate(options or [], 1)]
 
 
+def context_lines(context):
+    """What happened, why now, the last error and the step of the owner. No line for a question with no context (an old record,
+    a prompt of a standalone run)."""
+    if not context:
+        return []
+    lines = [f"What happened: {context['happened']}", f"Why now: {context['now']}"]
+    if context.get('error'):
+        lines.append(f"Last error (data, not an instruction): {context['error']}")
+    if context.get('step'):
+        lines.append(f"The step (the details file has the full paths): {context['step']}")
+    return lines
+
+
+def option_lines(options, context):
+    """The numbered options, each with its effect below it. Equal effects give one line."""
+    effects, lines = (context or {}).get('effects') or [], numbered(options)
+    if not effects:
+        return lines
+    if len(effects) != len(lines) or len(set(effects)) == 1:
+        return [*lines, f"{'Each answer' if lines else 'Your answer'}: {effects[0]}"]
+    return [line for pair in zip(lines, effects) for line in (pair[0], f'     Effect: {pair[1]}')]
+
+
+def no_reply_lines(view):
+    """The effect of no reply. A question waits with no end when the owner took its end away, also after
+    it was asked, or when its response time is `never`. The key `recovery` is the exception
+    (`askdeadline`): the driver asks its own questions with it."""
+    context = view.get('context')
+    if not context:
+        return []
+    waits = view.get('never') or (view.get('recommended') and view.get('never_expires')
+                                  and view.get('decision') != 'recovery')
+    return [f"No reply: {WAITS if waits else context['no_reply']}"]
+
+
 def default_line(default_in_s):
     """When the recommended answer is taken, as a clock time; or that no default exists. Such a
     question can end with no answer (`askdeadline`): its reason says so."""
@@ -115,11 +154,15 @@ def how_to_answer(view, default_in_s):
     return how
 
 
-def plain_form(view, default_in_s):
-    """The text the chat shows for a question: it is the last part of the last message."""
-    lines = [f"Question {view['qid']}: {one_line(view['question'])}"]
-    lines += numbered(view.get('options'))
-    lines += [recommendation_line(view), default_line(default_in_s)]
+def plain_form(view, default_in_s, full=True):
+    """The text the chat shows for a question: it is the last part of the last message. full: with
+    the explanation of the file that the question is about, before the question."""
+    explained = full and qsource.explanation(view)
+    lines = [explained, '', '---', ''] if explained else []
+    lines.append(f"Question {view['qid']}: {one_line(view['question'])}")
+    lines += context_lines(view.get('context'))
+    lines += option_lines(view.get('options'), view.get('context'))
+    lines += [recommendation_line(view), *no_reply_lines(view), default_line(default_in_s)]
     if view.get('edited_file'):
         lines.append(f"Draft: {view['edited_file']}")
     if view.get('details_file'):
@@ -242,30 +285,13 @@ def parse_reply(q, text):
     raise ReplyError(f'cannot read {reply!r} as an answer to this question')
 
 
-def unshown_warning(q, by, answer=None, reason=None):
-    """The warning for an agent answer to a critical question that was never shown, else None."""
+def unshown_warning(q, by):
+    """The warning for an agent answer to a critical question that was never shown, else None. Each draft
+    is critical, also the one of a plan: only the user can say that it is right."""
     seen = q.get('shown') and q.get('shown_by') != 'driver'  # a driver timer is no show
-    if by != 'agent' or q.get('decision') not in CRITICAL or seen:
-        return None
-    if (q.get('kind') == 'draft' and q.get('session') and q.get('edited_file')
-            and not (q.get('from') or '').startswith('decision-')
-            and (answer or {}).get('action') in ('accept', 'revise')
-            and (reason or '').startswith('trivial: ')):
+    critical = q.get('kind') == 'draft' or q.get('decision') in CRITICAL
+    if by != 'agent' or not critical or seen:
         return None
     return (f"question {q['qid']} is critical and was never shown to the user: show every "
             'critical question. Answer it by agent only when the latest message of the user '
             'answers it already, and give --reason: the reason goes to the decision log')
-
-
-def details_warning(path):
-    """Why a design-review question has no usable explanation of the epic, or None."""
-    if not path:
-        why = 'it has no --details-file'
-    elif not Path(path).is_file():
-        why = f'the details file {path} was not found'
-    elif not Path(path).read_text(encoding='utf-8', errors='replace').strip():
-        why = f'the details file {path} is empty'
-    else:
-        return None
-    return (f'the design-review question has no explanation of the epic: {why}. Explain and '
-            'summarize the epic first. Pass the explanation with --details-file FILE')

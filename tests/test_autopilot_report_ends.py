@@ -176,7 +176,8 @@ class GivenUp(Ends, end_tests.EndCase):
 
     def test_a_stop_answer_stops_the_model_with_the_flow(self):
         qid = conductprompt.driver_question(
-            self.flow, 'Stop the flow, or try again?', [end_tests.STOP_FLOW, 'Try again'], 'why')
+            self.flow, 'Stop the flow, or try again?', [end_tests.STOP_FLOW, 'Try again'], 'why',
+            why='start')
         self.give_up()
         self.until_model()
         self.writes()

@@ -1010,6 +1010,12 @@ class PostedUpdates(unittest.TestCase):
             '````text', self.CODEX_1, self.CLAUDE_1, '   Plan: x', 'a `b` ```c```', '````'])
         self.assertEqual(lines[-1], 'seq 7')  # the other lines stay outside the block
         self.assertNotIn(updateblock.OPEN_MARK, watch.next_text(dict(out, updates=[]), self.sdir))
+        self.assertIn('add 1 to 3 short plain sentences', updateblock.OPEN_MARK)
+        with unittest.mock.patch.object(watch, 'load_flow', return_value={'flow': 'f1'}) as flow:
+            text = watch.next_text(dict(out, flow='f1'), self.sdir)  # a session of a flow
+        flow.assert_called_with('f1')
+        self.assertIn(updateblock.FLOW_MARK, text)
+        self.assertNotIn(updateblock.OPEN_MARK, text)
 
     def test_next_of_a_queue_prompt_has_no_relay_line(self):
         out = {'session': 's1', 'kind': 'plan', 'status': 'waiting', 'seq': 3, 'flow': 'f1',

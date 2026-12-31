@@ -1,15 +1,15 @@
 """The flow watcher: `flow next` gives the orchestrator chat what needs it in one flow.
 
 It holds the flow watcher lease (flows/<flow>/watcher.json) and blocks until the head of the
-question queue is new (or is replayed to a new chat, or was reported but never shown), the
-reminder time of the head comes, a session of the flow has notable news, a story changes its
-state, a session is lost, the conductor (the claim `driver`) renews no lease for the watch gap, a
-worker logs an implement decision that `decide = 0` made, a change request of the user
-is recorded, applied or refused (changes.update_lines), the epic gate writes a news line
-(`epicstage`: one `◆` update line for each), the account of the chat changes, a limit
-with a known reset has no wake-up of the chat, the wake-up of the flow reaches its time, the flow
-is done (then it ends at once, with `FLOW done`), a stopped flow owes the chat its report line, or the
-timeout ends.
+question queue is new (or is replayed to a new chat, or was reported but never shown), its plan or
+draft changed (its text has a new explanation: the mark `CHANGED`), the reminder time of the head
+comes, a session of the flow has notable news, a story changes its state, a session is lost, the
+conductor (the claim `driver`) renews no lease for the watch gap, a worker logs an implement decision
+that `decide = 0` made, a change request of the user is recorded, applied or refused
+(changes.update_lines), the epic gate writes a news line (`epicstage`: one `◆` update line for each),
+the account of the chat changes, a limit with a known reset has no wake-up of the chat, the wake-up of
+the flow reaches its time, the flow is done (then it ends at once, with `FLOW done`), a stopped flow
+owes the chat its report line, or the timeout ends.
 
 The report line (`reportline`): the first report after an end (`done` or `stopped`) has it, and no later
 one, also for a new chat. The call tests again under `watcher.lock` that the line is due, because the
@@ -37,7 +37,8 @@ A terminal watcher (`termlease`) calls `flow_next` again and again with its own 
 first call takes the lease. It changes no owner, target or account of the flow, and a set `stop`
 ends its call with no write.
 
-The flow cursor (flows/<flow>/seen.json) keeps what was reported: the head, the story states,
+The flow cursor (flows/<flow>/seen.json) keeps what was reported: the head with the revision of its
+explanation (`explained`), the story states,
 the closed questions, the problems, the counts of the `decide = 0` lines, the switch lines, the
 lines of the epic gate (`epic_stages`) and of the change requests (`changes`) and the limit
 resets whose wake-up command it gave (`limits`).
@@ -153,6 +154,20 @@ def new_chat(old, cursor, owner):
     return not old.get('ended') or now() - old['ended'] > common.WATCH_GAP_S
 
 
+def explained(head):
+    """[blob, seen] of the head: the revision that its explanation describes, and the one that the user
+    saw last (`question shown`)."""
+    explain = (head or {}).get('explain') or {}
+    return [explain.get('blob'), explain.get('seen')]
+
+
+def new_explanation(head, reported):
+    """True when the plan or the draft of the head changed, so its text has an explanation that the user
+    did not see. reported: `explained` at the last report, so each revision is reported one time."""
+    blob, seen = explained(head)
+    return bool(reported or seen) and blob != seen and [blob, seen] != reported
+
+
 class FlowWatch:
     """One `flow next` call: the checks of each poll and the report they make. me: its lease."""
 
@@ -201,10 +216,11 @@ class FlowWatch:
             # a timer that the conductor started (`shown_by: driver`) is no show to the user
             unshown = self.first and not new and (
                 not head['shown'] or head.get('shown_by') == 'driver')
-            if new or replay or due or unshown:
+            changed = not new and new_explanation(head, cur.get('explained'))
+            if new or replay or due or unshown or changed:
                 found['question'] = dict(
                     head, replay=bool(replay) and not new, reminder=due, not_shown=unshown,
-                    text=qshow.plain_form(head, head['default_in_s']))
+                    changed=changed, text=qshow.plain_form(head, head['default_in_s']))
         self.first = False
         closed = set(cur.get('closed') or [])
         news = [q for q in questions if q['state'] != 'open' and q['qid'] not in closed and (
@@ -359,6 +375,7 @@ class FlowWatch:
             cur['side'] = {sid: state for sid, state in reported.items() if sid in last['side_ids']}
         cur.update(
             head=head['qid'] if head else None, steps=last['steps'], state=last['state'],
+            explained=explained(head),
             # every closed id: the records stay, so a dropped id is news again at each call
             closed=sorted(q['qid'] for q in questions if q['state'] != 'open'),
             lost=sorted(set(cur.get('lost') or []) | {x['session'] for x in out['lost']}),

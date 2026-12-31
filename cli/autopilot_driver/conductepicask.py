@@ -38,7 +38,7 @@ Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conduc
 `publishretry` and `retry`. `conductepic`, `conductepicend` and `conductepicpush` import it.
 """
 from . import (
-    common, conductanswer, conductci, conductend, conductfix, conductgiveup, conductprompt,
+    common, conductanswer, conductasks, conductci, conductend, conductfix, conductgiveup, conductprompt,
     conductpush, conductrec, conductstop, epicdirty, epicready, epicstory, flowdone, flowend, flows,
     journal, mergedrequest, prhost, publishretry, retry)
 from .conductasks import (
@@ -55,7 +55,7 @@ note = conductprompt.note
 def epic_record(flow):
     """The record field `epic` ({pr, ask, synced, base_since, last_merge, refused, tried}), with the
     first two fields. refused: the question of the last publish with no try left; tried: the start
-    of that publish."""
+    of that publish; error: its problem, for the context of this question."""
     return {'pr': None, 'ask': None, **((conductrec.read(flow) or {}).get('epic') or {})}
 
 
@@ -66,10 +66,11 @@ def save_epic(flow, **fields):
                    state='running')
 
 
-def ask_epic(conductor, why, parts=''):
+def ask_epic(conductor, why, parts='', error=None):
     """Ask the driver question `why` of the epic step once; its id goes to the record. With no question
     when a timer took its option before: the epic step has no result. why `UNPROVED` and
     `MERGED_PARTS` ask `epic-user` with their own text; parts: the missing parts of the second one.
+    error: the error text for its context; None: the failed checks.
     `EPIC_NO_PR` becomes `EPIC_PUBLISH` when flow.json records a final request: it can be open, and
     the timer of `epic-no-pr` would finish the flow with no last look at it."""
     if why == EPIC_NO_PR and epicstory.pr_of(flows.load_flow(conductor.flow)):
@@ -85,7 +86,8 @@ def ask_epic(conductor, why, parts=''):
         if info.get('state') not in flows.QUIET_STATES and flowdone.flow_finished(info):
             info['reopened'] = common.now()
     qid = conductprompt.driver_question(flow, epic_text(text, flow, parts), options, reason,
-                                        about=' of the epic', recommend=recommend)
+                                        about=' of the epic', recommend=recommend, why=text, sid=EPIC,
+                                        error=error or conductasks.cause_of(why, flow, EPIC))
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     save_epic(flow, ask={'qid': qid, 'why': why})

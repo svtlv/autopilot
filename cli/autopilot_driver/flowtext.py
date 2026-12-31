@@ -57,6 +57,7 @@ def question_lines(q):
     mark = ' · REPLAY (shown to an earlier chat)' if q.get('replay') else ''
     mark += ' · REPOST (no reply yet: show it again)' if q.get('reminder') else ''
     mark += ' · NOT SHOWN (reported before, never shown)' if q.get('not_shown') else ''
+    mark += ' · CHANGED (its file changed: show the new text)' if q.get('changed') else ''
     about = f", {q['story']}" if q.get('story') else ''
     lines = [f"QUESTION {qid} (from {q['from']}{about}, {q['kind']}){mark} · {when}"]
     if q.get('shown'):
@@ -155,7 +156,7 @@ def news_lines(out, block=False):
         lines.append('FLOW opened again: it has new work' if change['from'] == DONE
                      else f"FLOW {change['from']} → {change['to']}")
     shown = progress_lines(out)[0]
-    lines += updateblock.block_lines(shown) if block else shown
+    lines += updateblock.block_lines(shown, flow=True) if block else shown
     for q in out.get('closed') or []:
         if q.get('accept_error'):
             lines.append(f"! {q['qid']}: the epic was not accepted: {q['accept_error']}")

@@ -41,7 +41,7 @@ Rules:
   with the list, and this module does not follow lists.
 - `InputError` says why there is no prompt. Its reason is a fixed word.
 
-Layer: it imports `common`, `decidejob`, `epicmerge`, `finalpr`, `flows`, `ini`, `layout`, `reportgit`,
+Layer: it imports `common`, `decidejob`, `epicmerge`, `flows`, `ini`, `layout`, `localpath`, `reportgit`,
 `simpleexplain`, `simplestory`, `termtext`, `uncommitted` and `worktree`.
 """
 import io
@@ -52,7 +52,7 @@ import tempfile
 from typing import NamedTuple
 
 from . import (
-    common, decidejob, epicmerge, finalpr, flows, ini, layout, reportgit, simpleexplain, simplestory,
+    common, decidejob, epicmerge, flows, ini, layout, localpath, reportgit, simpleexplain, simplestory,
     termtext, uncommitted, worktree)
 
 LIMIT = 200_000  # characters of the whole prompt
@@ -431,6 +431,6 @@ def clean_answer(text, info):
     """The answer of the model as the report can show it, or '' when no word is left. info: the
     flow.json, for the secrets and the folders of this computer."""
     text = '\n'.join(termtext.safe(line.expandtabs(4)).rstrip() for line in lines_of(text))
-    text = finalpr.private(redacted(text, known_of(info)), finalpr.local_roots(info))
+    text = localpath.private(redacted(text, known_of(info)), localpath.local_roots(info))
     text = '\n'.join(structured(text.split('\n'))).replace('<!--', '<! --').strip('\n')
     return text if re.search(r'\w', text) else ''

@@ -12,6 +12,15 @@ from .common import die
 from .plancmd import plan_prompt
 from .sessions import refuse_launch, require_setup, start_session
 
+# the parts that `design.owner_problems` reads: the template of the runner does not name them. One
+# line, because a newline never reaches a runner started through a .cmd file on Windows
+OWNER_PARTS = (
+    'The epic must also hold these parts for the owner: in each story, one line **Why:** with '
+    'the reason for the story and one line **Owner sees:** with what the owner sees after it; in '
+    'the table of Open questions, the columns Proposed default and Effect; in the table of '
+    'Decision log, the columns Alternatives considered, Why and Decided by (user or agent); and '
+    'a section Risks and owner actions.')
+
 
 def add_parsers(design):
     """The sub-parsers of `design create` and `design review`; design: the `design` sub-parsers."""
@@ -36,12 +45,14 @@ def start_create(flow, desc, cli_args=(), max_restarts=None, no_context=False, r
 
     Returns the session id. With report=False (the conductor) it prints nothing; a refusal still
     ends with `die` (SystemExit), which the caller catches. The defaults are the ones of
-    `design create`."""
+    `design create`. The runner also gets the request for OWNER_PARTS; the target of the session
+    stays desc."""
     refuse_launch(flow)
     require_setup(flow, list(cli_args))
     prompt, extra = plan_prompt(desc, common.git_root(), no_context)
     result = start_session('plan', desc, list(cli_args), max_restarts, flow,
-                           extra={**extra, 'mode': 'design'}, prompt=prompt, report=report)
+                           extra={**extra, 'mode': 'design'}, prompt=f'{prompt} {OWNER_PARTS}',
+                           report=report)
     return result['session']
 
 

@@ -4,6 +4,10 @@ Every run starts with `AP check-plan <file>`. It applies the runner's own
 parser rules, so a plan that passes is one the runner can execute task by
 task.
 
+In a flow, the conductor runs this check. When the runner cannot use the plan, the driver
+asks the user ("The SIMPLE Stages" in `driver.md`), and the chat only relays the question.
+The chat does the steps of this file for a run with no flow.
+
 ```
 plan file ─► check-plan ─┬─ ready ────────────► run
                          ├─ warnings ─────────► show them ─► run, or redesign (user's choice)
@@ -70,7 +74,6 @@ running with warnings. Then continue where the redesign was asked:
 
 | Asked from | Continue with |
 |---|---|
-| `autopilot` (full run) | Explain the new plan and the implement-or-stop decision (Steps 3–4), then the run. With `decide = 0`: the run at once |
 | `autopilot-run` | Show the new plan's digest, then the start question (`run_start`). With `decide = 0`: no question |
 
 Tell the user that the plan was redesigned from the original file, and keep

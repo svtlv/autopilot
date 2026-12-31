@@ -626,6 +626,8 @@ Each step ships on its own and keeps today's behaviour until the step that turns
 
 ### Step 1 — Crawler source catalog
 **Depends on:** none
+**Why:** the channel list is in the config, so a new channel needs a config change and a restart.
+**Owner sees:** no change in the digest. A new channel joins without a restart.
 
 **Status: done** (2026-11-05). Plan: `docs/plans/completed/20261104-crawler-source-catalog.md`; how it works now: `docs/architecture/content-summarize-hub.md`, *Crawler source catalog*. Nothing calls `SourceCatalogService` in production until step 5.
 
@@ -638,6 +640,8 @@ Each step ships on its own and keeps today's behaviour until the step that turns
 
 ### Step 2 — Distributor: digest setups, APIs, seed
 **Depends on:** 1
+**Why:** the Distributor holds one digest for one operator. The setups need tables and calls of their own.
+**Owner sees:** no change yet: nothing calls the new parts before step 5.
 
 **Status: done** (2026-11-16). Plan: `docs/plans/completed/20261114-distributor-digest-model.md` (it applies [1.1](#11-v1-simplifications-owner-2026-11-14)); how it works now: `docs/architecture/content-summarize-hub.md`, *Distributor digest setups*. Nothing calls `DigestSetupService` or `StartDigestRun` in production until step 5; today's digest reads its Telegram address from the seeded setup. Not yet checked on a real Postgres copy of production or after the deploy: the plan's *Post-Completion* lists those checks.
 
@@ -651,6 +655,8 @@ Distributor only. Every new table and RPC lands here with no caller yet; CoreAI 
 
 ### Step 3 — UserService
 **Depends on:** none
+**Why:** no service knows the people, their logins and their memory.
+**Owner sees:** no change yet: nothing calls the new service before step 5.
 
 **Status: done** (2026-11-19). Plan: `docs/plans/completed/20261118-user-service-step-3.md`. The owner simplified it on 2026-11-18: UserService is the only source of people, and step 3 has no Keycloak, merge or admin API. How it works now: `docs/architecture/user-service.md`. Nothing calls `UserService` in production until step 5.
 
@@ -666,6 +672,8 @@ UserService only ([§14](#14-userservice-step-3)). A new service with no caller 
 
 ### Step 4 — Scheduler: split servers, digest schedules, one-off runs
 **Depends on:** none
+**Why:** a long digest blocks the backups and the CLI updates, and a schedule belongs to one user and not to a setup.
+**Owner sees:** the backups and the CLI updates run while a digest runs. The schedules stay the same.
 
 Scheduler only. The Scheduler never calls Distributor or UserService, so steps 2, 3 and 4 do not depend on each other and can be built in any order.
 
@@ -677,6 +685,8 @@ Scheduler only. The Scheduler never calls Distributor or UserService, so steps 2
 
 ### Step 5 — CoreAI connects everything
 **Depends on:** 2, 3, 4
+**Why:** steps 1 to 4 have no caller, so the new pieces do nothing before this step.
+**Owner sees:** the same scheduled digest as before. A second setup gives a different digest.
 
 The first step where the new pieces run in production. CoreAI starts calling Distributor's new APIs, carries demand to the crawler and serves the Scheduler's schedules.
 
@@ -693,6 +703,8 @@ The first step where the new pieces run in production. CoreAI starts calling Dis
 
 ### Step 6a — Assistant actions, commands and buttons
 **Depends on:** 5
+**Why:** a user cannot change a subscription from the chat.
+**Owner sees:** the chat, its commands and its buttons add and remove sources, show the feed and ask for a digest.
 
 - Gateway handles `message`, `channel_post`, `callback_query` and `my_chat_member` (explicit `allowed_updates`) and `migrate_to_chat_id`; `TelegramMessageAdapter` stops requiring `From`. `ActorContext` with tagged actor, conversation and verified target; `ConversationTarget` with lazy per-message checks, `/chats` bounded discovery, `TargetAuthorizationRequired` resubmit and the typed `ChatResponse` contract; the authorization table in 8.3 with live, briefly cached `getChatMember`, fail-closed; `AllowedChatIds`; `ResolveContext` on each allowed update; session and interaction keys per 8.3, run locks per target feed.
 - **Actor token** (14.5): Gateway signs `{caller identity, chat, expiry}` for every request it hands to CoreAI; CoreAI forwards it unchanged in `Caller` field 3 (reserved in step 3) and UserService verifies it.
@@ -707,6 +719,8 @@ The first step where the new pieces run in production. CoreAI starts calling Dis
 
 ### Step 6b — Setup, re-setup and recommendations
 **Depends on:** 6a
+**Why:** a new user starts with an empty feed and does not know which sources to add.
+**Owner sees:** a new user goes from `/start` to a feed with recommended sources and a schedule.
 
 - Distributor `SetupState` + `SetupService` (revisioned answers, atomic `Finish` with a `BaseFeedRevision` check, expiry). Setup actions and `/setup`; first-contact offer after the ACL check.
 - Settle open question 12 (CLI step skill or the TypeSafe Jev idea, 8.5) before building the pieces below.
@@ -717,6 +731,8 @@ The first step where the new pieces run in production. CoreAI starts calling Dis
 
 ### Step 7 — Memory in chat and digests
 **Depends on:** 6a
+**Why:** UserService stores the memory from step 3, but no digest and no chat answer uses it.
+**Owner sees:** a remembered preference changes the next digest and the chat answers, until the user removes it.
 
 Memory is **stored** by UserService from step 3 (§14); this step uses it: chat actions, and memory in personalization. The profile is read with `UserService.GetMe(caller)` and the memory with `GetMemory(caller)`.
 
@@ -725,6 +741,8 @@ Memory is **stored** by UserService from step 3 (§14); this step uses it: chat 
 
 ### Step 8 — Cleanup
 **Depends on:** 6b, 7
+**Why:** the new flow replaced the legacy routing, RPCs and fields, and nothing uses them.
+**Owner sees:** no change in the digests. The documents describe the final services.
 
 - Delete the `SaveDigest` legacy routing (no `run_id`, no map → the seeded setup; `Delivery:Destinations` itself was already deleted in step 2), the deprecated `EnqueueDigest`/`RemoveDigestJob` RPCs, the legacy Kafka external-id fields (after a drain), and the `TriggerDigest` fields that `GetRunContext` replaced.
 - Update AGENTS.md start order and the dependency table, the architecture docs, and the `.ralphex/config` `--doc=` list if a doc was added.
@@ -734,69 +752,69 @@ Memory is **stored** by UserService from step 3 (§14); this step uses it: chat 
 
 The owner decides each of these when the plan for its step is written, not up front. Each step's plan must list the questions below that belong to it and record the answer. The defaults are proposals for that discussion, not decisions.
 
-| # | Step | Question | Proposed default |
-|---|---|---|---|
-| 2 | 1 | Grace period before the crawler leaves an unwanted channel. | **Settled:** never leave. Crawl stops (`Released`), the account stays joined, resubscribe reuses the row. |
-| 1 | 2 | Feed caps: feeds per chat and sources per feed. | **Settled:** feeds belong to a person, many per person, no caps (1.1). |
-| 6 | 2 | Where does the Distributor seed get the operator's Telegram id and the default cron? | **Settled:** an EF migration with today's values (owner `telegram:100000001`, Telegram only, `0 4 * * *` UTC, the crawler seed's 16 channels); `Delivery:Destinations` deleted. |
-| 11 | 2 | How long are `ChatMembership` observations and `AuditEntry` rows kept? | **Settled:** neither table is built (1.1). |
-| 3 | 6a | Should a new allowed user automatically get a personal feed, or start with none until their first subscribe? | Auto-create, delivered to their private chat, no schedule |
-| 4 | 6a | Is every allowed user allowed to manage a **channel or group** they administer, or only the operator in v1? | Any allowed user who is a live admin of it |
-| 5 | 6a | Can a user see sources other users subscribed to (catalog search), or only their own? | Public sources are shared (titles only, never who subscribes). Private sources (invite links) are never listed to anyone but the feeds that hold them, because even a title reveals the channel exists. |
-| 10 | 6a | Does a group or channel need to be in `AllowedChatIds` to be **managed from a private chat**, or only to accept commands typed inside it? | Only for commands inside it; managing from private needs an allowed user who is its admin |
-| 7 | 1 / 6b | The first taxonomy: which tags, in which languages? | **Keys settled in step 1** (the seed migration uses them): politics, economy, business, tech, science, culture, sport, health, humour, world, israel, ukraine, russia, local_news, personal_blog. Russian and English labels are added in 6b. |
-| 8 | 6b | How many recommendations are preselected in setup (K)? | 10, never more than the feed cap |
-| 9 | 6b | Should setup ask for a schedule, or default to the operator's daily time? | Ask, with the operator's time preselected |
-| 12 | 6b | Which engine classifies sources, maps interests and picks recommendations: the no-tools CLI step skill, or the TypeSafe Jev idea (8.5)? If Jev, how does CoreAI hold its API key, given its CLI child can read the parent's environment? | Discuss in the 6b plan. The owner raised Jev as an idea; nothing is decided. |
-| 13 | 3 | How is the Telegram login stored in Keycloak: user attribute `telegram_id` or federated link `telegram`? Which username convention? | **Settled (2026-11-18, Keycloak experiment, bootstrap plan Task 6):** the user attribute `telegram_id` and the username `telegram-{id}`, for the later plan (14.7). Step 3 stores the Telegram login as the `telegram` provider of UserService's own `UserIdentities`, with no Keycloak. |
+| # | Step | Question | Proposed default | Effect |
+|---|---|---|---| --- |
+| 2 | 1 | Grace period before the crawler leaves an unwanted channel. | **Settled:** never leave. Crawl stops (`Released`), the account stays joined, resubscribe reuses the row. | none: it is settled |
+| 1 | 2 | Feed caps: feeds per chat and sources per feed. | **Settled:** feeds belong to a person, many per person, no caps (1.1). | none: it is settled |
+| 6 | 2 | Where does the Distributor seed get the operator's Telegram id and the default cron? | **Settled:** an EF migration with today's values (owner `telegram:100000001`, Telegram only, `0 4 * * *` UTC, the crawler seed's 16 channels); `Delivery:Destinations` deleted. | none: it is settled |
+| 11 | 2 | How long are `ChatMembership` observations and `AuditEntry` rows kept? | **Settled:** neither table is built (1.1). | none: it is settled |
+| 3 | 6a | Should a new allowed user automatically get a personal feed, or start with none until their first subscribe? | Auto-create, delivered to their private chat, no schedule | not given |
+| 4 | 6a | Is every allowed user allowed to manage a **channel or group** they administer, or only the operator in v1? | Any allowed user who is a live admin of it | not given |
+| 5 | 6a | Can a user see sources other users subscribed to (catalog search), or only their own? | Public sources are shared (titles only, never who subscribes). Private sources (invite links) are never listed to anyone but the feeds that hold them, because even a title reveals the channel exists. | not given |
+| 10 | 6a | Does a group or channel need to be in `AllowedChatIds` to be **managed from a private chat**, or only to accept commands typed inside it? | Only for commands inside it; managing from private needs an allowed user who is its admin | not given |
+| 7 | 1 / 6b | The first taxonomy: which tags, in which languages? | **Keys settled in step 1** (the seed migration uses them): politics, economy, business, tech, science, culture, sport, health, humour, world, israel, ukraine, russia, local_news, personal_blog. Russian and English labels are added in 6b. | none: it is settled |
+| 8 | 6b | How many recommendations are preselected in setup (K)? | 10, never more than the feed cap | not given |
+| 9 | 6b | Should setup ask for a schedule, or default to the operator's daily time? | Ask, with the operator's time preselected | not given |
+| 12 | 6b | Which engine classifies sources, maps interests and picks recommendations: the no-tools CLI step skill, or the TypeSafe Jev idea (8.5)? If Jev, how does CoreAI hold its API key, given its CLI child can read the parent's environment? | Discuss in the 6b plan. The owner raised Jev as an idea; nothing is decided. | not given |
+| 13 | 3 | How is the Telegram login stored in Keycloak: user attribute `telegram_id` or federated link `telegram`? Which username convention? | **Settled (2026-11-18, Keycloak experiment, bootstrap plan Task 6):** the user attribute `telegram_id` and the username `telegram-{id}`, for the later plan (14.7). Step 3 stores the Telegram login as the `telegram` provider of UserService's own `UserIdentities`, with no Keycloak. | none: it is settled |
 
 Anything else the design leaves to implementation (cache windows, recheck intervals, limits written as "e.g.") is settled the same way, in the step that builds it.
 
 ## 13. Decision log (from the design debate)
 
-| Decision | Alternatives considered | Why |
-|---|---|---|
-| gRPC + Protobuf inside, HTTP only at edges (Svtlv.Web for browsers, provider webhooks, health) | HTTP + JSON for the new APIs | Reuses the repo's contracts, generated clients, tests and `StreamContent` stream; the model never calls an API, so REST's ease of use doesn't apply. Speed isn't the reason. (Sharpened by Codex.) |
-| Close host port bindings; v1 trusts the compose network; no secret in CoreAI | Shared-secret call credentials now | 5100/5300/5400 are published on all host interfaces today, and a caller-supplied actor id isn't authentication. A secret in CoreAI is readable by its CLI child. Real service auth (mTLS or workload identity outside the CLI container) is a separate later decision. (Raised by Codex.) |
-| Feed is the subscriber | User subscribes; destination subscribes | One digest to Telegram + email together is today's behaviour; the user id stays profile-only. |
-| Gateway parses links into `SourceReference`s; the crawler only verifies and saves | The crawler parses free text and URLs | Owner's decision. Gateway sees the raw Telegram message (entities, forwards) and is the input edge for every provider; the crawler stays a technical catalog that checks a clean reference is really crawlable. |
-| Crawler knows no users | Crawler stores subscriptions | Keeps crawling a pure technical catalog that any source type can plug into. |
-| CoreAI is the entry point of this design: for its flows CoreAI calls Crawler, Distributor and Scheduler, and Gateway and Scheduler reach them only through CoreAI | Direct Gateway → Distributor, Scheduler → Distributor and Distributor → Crawler calls | Owner's rule, matching the system diagram. One place that knows every service, one authorization path. The cost (CoreAI downtime pauses bookkeeping and syncs) is covered by retries and Distributor's outbox. |
-| ~~Distributor owns versioned demand with an outbox and full snapshots; CoreAI carries it to the crawler~~ **Superseded 2026-11-14** (6.3): the crawler owns demand, CoreAI decides it from Distributor's usage | Distributor pushes to the crawler; CoreAI decides demand itself | Versions computed in Distributor's transaction make CoreAI's forwarding race-free: a stale "not wanted" can't overwrite a newer "wanted". The outbox covers a CoreAI crash between the two calls. (Race raised by Codex; routing by owner's hub rule.) |
-| Crawler never leaves a channel; unsubscribe stops the crawl, resubscribe reuses the row | Leave after a grace period | Owner's decision. History and links stay intact either way; never leaving keeps resubscribe instant. |
-| Initial sources seeded once by an EF migration; config lists deleted in step 1 | Startup seeder reading config; delete lists in cleanup | Owner's decision. One source of truth from step 1. |
-| No `IsPinned` flag | Pinned seeded sources in the crawler | The seeded default feed subscribes them, so demand covers it with one owner. |
-| ~~Distributor owns the schedule; Scheduler reconciles~~ **Superseded 2026-11-14:** the Scheduler owns schedules; CoreAI sets them by setup id | Hangfire as the only cron store | Original reason: survives partial writes, makes delete/pause authoritative, stops dashboard split-brain (raised by Codex). Owner's decision now: a setup is only owner + sources + destinations; the Scheduler, which runs the cron, stores it. Partial writes are covered by CoreAI's order (setup first, then schedule) and by a job removing itself when its setup is gone. |
-| ~~Scheduler pulls schedules through CoreAI; CoreAI also sends a hint~~ **Superseded 2026-11-14** (see the row above): CoreAI pushes schedules to the Scheduler | Distributor pushes schedules to Scheduler; Scheduler reads Distributor directly | No reconciler is needed once the Scheduler is the only store. |
-| Model proposes JSON actions, C# executes | MCP server or tools for the CLI | Keeps the no-tools / no-MCP / no-secrets rule; Codex cannot be scoped to a tool allowlist. |
-| Everything Gateway does goes Gateway → CoreAI, including chat bookkeeping that CoreAI forwards to Distributor | Gateway calls Scheduler for `/digest`, or Distributor for feed writes or bookkeeping | One entry point and one authorization path. Gateway alone sees Telegram updates, so it originates chat lifecycle, target and verification calls, but CoreAI carries them. CoreAI ↔ Scheduler is a runtime cycle, so no compose `depends_on` CoreAI → Scheduler. |
-| Separate digest Hangfire server | One server with a lower `WorkerCount` | One server's worker count would also throttle backups and CLI updates. (Raised by Codex.) |
-| Chat is the owner of feeds; User stays for people, identities, memory and audit | User owns feeds; chat-only with no User table | The bot is added to channels and groups, not only private chats, so `chat.id` is what subscriptions hang on. Memory is a person's, and keeping every user id and field now makes a later user ↔ chat link additive. (Owner's decision.) |
-| Actor, conversation and target are separate ids; actor is a tagged User \| Chat | One user id per request | A channel post has no `from`; an admin manages a channel from another chat; `getChatMember` takes a user id, so a `sender_chat` actor needs its own rule. (Raised by Codex.) |
-| Destination (address + can it receive) split from `DestinationGrant` (which owner chat may route there) | One globally unique destination row with one owner and status | Chat Y reusing chat X's address would either skip verification or overwrite X's ownership. (Raised by Codex.) |
-| Selected target stored in Distributor, checked lazily per message; dialog `manage_chat` returns `TargetAuthorizationRequired` and Gateway resubmits | Gateway attaches every manageable chat to every message | Scanning every chat the bot is in costs one Telegram call per chat per message. CoreAI can't ask Telegram, and Gateway gains no inbound API. (Raised by Codex.) |
-| Group and channel admin rights checked live with Telegram on every action, fail closed; observations stored but never trusted | Persisted `FeedMember` / `UserChat` grants | An admin removed in Telegram must lose access without a sync job. The bot must be a group admin for `getChatMember` to be reliable. (Raised by Codex.) |
-| Channels and groups are configured from an admin's private chat; inside them only `/commands` | Setup dialog inside the channel | A channel dialog is public to every subscriber, and ordinary posts must never be read as configuration. (Raised by Codex.) |
-| Sessions keyed by actor + conversation + target; run locks by target feed | Everything keyed by target chat | Target-only sessions would resume admin A's dialog for admin B, or inside the channel. (Raised by Codex.) |
-| Stable internal `Chat.Id`; Telegram id and self-destination move together on migration | Telegram chat id as the key | A group → supergroup upgrade changes `chat.id` and would strand the feed. (Raised by Codex.) |
-| `run_id` idempotency + digest delivery outbox | `run_id` uniqueness alone | Uniqueness alone would make a retry skip a publish that never happened. Outbox in the same transaction gives one logical digest per run with at-least-once transport; duplicates after an ambiguous external send are an accepted risk. (Raised by Codex.) |
-| Separate `idempotency_key` on `EnqueueDigestRun` | Hangfire job id only | A lost enqueue response must return the existing run, not enqueue a second one. (Raised by Codex.) |
-| One Kafka message per destination | Several addresses per channel in one message | Publisher's map is one address per channel; fanning out keeps Publisher unchanged. (Raised by Codex.) |
-| Frozen `DigestRunContext` per run | Re-read the live feed on each retry | A retry must read the same sources and routing as the first attempt. (Raised by Codex.) |
-| Gateway verifies and rechecks channel destinations by polling `Pending`/`Verified` rows | Gateway called synchronously by CoreAI; recheck before each dispatch | Gateway has no inbound API; polling adds none. Revocation detection is hour-scale, but the outbox enforces it at send time. (Raised by Codex.) |
-| Frozen run context holds final effective values, including CoreAI defaults | Fill defaults from config on each attempt | A config deploy must not change a run being retried. (Raised by Codex.) |
-| Personalization only when the owner is the user's private chat and every destination is theirs | Memory of any chat applies to all its feeds | Stops private memory leaking into a group chat or a channel digest, including a channel its admin manages. (Raised by Codex.) |
-| Both dialog and commands/buttons for every subscription task, through one action layer | Dialog only; commands only | Owner's request. One `IAssistantAction` per task keeps results identical across the two doors. |
-| Setup is a C# state machine with persisted, revisioned state and an atomic finish | Model-led conversation; state in the in-memory chat session | Setup spans hours and must never half-apply. The model only parses free-text answers. (Persistence, revisions and atomic commit raised by Codex.) |
-| "Unsubscribe fully" clears subscriptions and pauses schedules; no data deletion | `delete_me` in the same step | Different intent and risk. Deleting data is a later feature. Another chat's feeds are never touched. (Raised by Codex.) |
-| Configurable taxonomy; C# ranking; model only explains | Hardcoded tag enum; model ranks | Ranking stays deterministic and testable. Taxonomy changes need no code. Raw interests are kept so they can be re-mapped. (Taxonomy as config raised by Codex.) Using TypeSafe Jev as the engine is an open idea for the 6b plan (question 12). |
-| Source classification is eventual and never blocks subscribe | Classify before allowing subscribe | A new source has no posts until demand makes the crawler start it. (Raised by Codex.) |
-| Persisted, byte-capped button tokens; every callback acknowledged | Raw ids in `callback_data`; tokens in chat session | Telegram's 64-byte limit, stale-button safety, and clients waiting for the acknowledgement. (Raised by Codex.) |
-| Step 6 split into 6a (actions, commands, buttons) and 6b (setup, recommendations) | One step | Each half is a reviewable plan that ships on its own. |
-| v1 simplifications (1.1): a feed is owned by the person who created it (identity reference), many per person, generated once and copied to every destination; no admin checks, membership, conversation target, audit log or grants; migration seed; people move to a later User service | Chat-owned feeds with live admin checks (the model above); user tables in Distributor | Owner's decision (2026-11-14). Personal ownership answers "who may change this digest" without admin checks; one feed with many destinations avoids repeated AI runs; identity references keep the later Keycloak-backed User service free of a Distributor data migration. |
-| Steps 2–4 prepare one service each (Distributor, UserService, Scheduler) with no caller; CoreAI connects everything in step 5 | Step 2 = Distributor + CoreAI demand sync, then digest by feed, then Scheduler | Owner's decision (2026-11-13/14). Each preparation step is tested inside one service, and the switch to the new flow happens once. Cost: step 5 is larger, and step 2's outbox and step 4's reconciler sit unused until it ships, so the reconciler ships behind a flag. |
-| ~~Keycloak is the source of truth for people; UserService (step 3) wraps its admin API and stores only profile metadata and memory; merges are manual in Keycloak; feeds store login references~~ **Superseded 2026-11-18** (next row) | `User`/`UserIdentity` tables in Distributor; UserService as the record with Keycloak as one linked login | Owner's decision (2026-11-14), matching `keycloak.md`'s settled points (Keycloak UUID canonical, no service-owned identity table). Feeds owned by a login reference survive a manual merge that deletes one Keycloak user; only UserService's UUID-keyed rows need `MergeUserData`. |
-| UserService owns people, logins and memory in its own DB `svtlv_users` and creates users itself from the caller's own login; every RPC is caller-scoped (no user id in any request); Keycloak (lookup on a miss, periodic sync), merge, an admin API and the actor token come in a later plan; feeds store login references | Keycloak as the source of truth with UserService as a wrapper around its admin API (2026-11-14); merge by hand in Keycloak; no identity table in UserService; UserService as a Keycloak-bound service already in step 3 | Owner's decision (2026-11-18), after the Keycloak experiment. Step 3 gets no Keycloak call, secret or package, so it ships and is tested inside one service. Keycloak enforces no uniqueness for `telegram_id` or a federated external id (experiment Q2, Q4), so UserService needs its own unique index on (`Provider`, `ExternalId`) in any case. A caller-scoped API keeps CoreAI from reading or changing another user's data. Feeds still store login references, so Distributor data does not change, and the later plan reassigns owners with an operator RPC. |
+| Decision | Alternatives considered | Why | Decided by |
+|---|---|---| --- |
+| gRPC + Protobuf inside, HTTP only at edges (Svtlv.Web for browsers, provider webhooks, health) | HTTP + JSON for the new APIs | Reuses the repo's contracts, generated clients, tests and `StreamContent` stream; the model never calls an API, so REST's ease of use doesn't apply. Speed isn't the reason. (Sharpened by Codex.) | not given |
+| Close host port bindings; v1 trusts the compose network; no secret in CoreAI | Shared-secret call credentials now | 5100/5300/5400 are published on all host interfaces today, and a caller-supplied actor id isn't authentication. A secret in CoreAI is readable by its CLI child. Real service auth (mTLS or workload identity outside the CLI container) is a separate later decision. (Raised by Codex.) | not given |
+| Feed is the subscriber | User subscribes; destination subscribes | One digest to Telegram + email together is today's behaviour; the user id stays profile-only. | not given |
+| Gateway parses links into `SourceReference`s; the crawler only verifies and saves | The crawler parses free text and URLs | Owner's decision. Gateway sees the raw Telegram message (entities, forwards) and is the input edge for every provider; the crawler stays a technical catalog that checks a clean reference is really crawlable. | user |
+| Crawler knows no users | Crawler stores subscriptions | Keeps crawling a pure technical catalog that any source type can plug into. | not given |
+| CoreAI is the entry point of this design: for its flows CoreAI calls Crawler, Distributor and Scheduler, and Gateway and Scheduler reach them only through CoreAI | Direct Gateway → Distributor, Scheduler → Distributor and Distributor → Crawler calls | Owner's rule, matching the system diagram. One place that knows every service, one authorization path. The cost (CoreAI downtime pauses bookkeeping and syncs) is covered by retries and Distributor's outbox. | user |
+| ~~Distributor owns versioned demand with an outbox and full snapshots; CoreAI carries it to the crawler~~ **Superseded 2026-11-14** (6.3): the crawler owns demand, CoreAI decides it from Distributor's usage | Distributor pushes to the crawler; CoreAI decides demand itself | Versions computed in Distributor's transaction make CoreAI's forwarding race-free: a stale "not wanted" can't overwrite a newer "wanted". The outbox covers a CoreAI crash between the two calls. (Race raised by Codex; routing by owner's hub rule.) | not given |
+| Crawler never leaves a channel; unsubscribe stops the crawl, resubscribe reuses the row | Leave after a grace period | Owner's decision. History and links stay intact either way; never leaving keeps resubscribe instant. | user |
+| Initial sources seeded once by an EF migration; config lists deleted in step 1 | Startup seeder reading config; delete lists in cleanup | Owner's decision. One source of truth from step 1. | user |
+| No `IsPinned` flag | Pinned seeded sources in the crawler | The seeded default feed subscribes them, so demand covers it with one owner. | not given |
+| ~~Distributor owns the schedule; Scheduler reconciles~~ **Superseded 2026-11-14:** the Scheduler owns schedules; CoreAI sets them by setup id | Hangfire as the only cron store | Original reason: survives partial writes, makes delete/pause authoritative, stops dashboard split-brain (raised by Codex). Owner's decision now: a setup is only owner + sources + destinations; the Scheduler, which runs the cron, stores it. Partial writes are covered by CoreAI's order (setup first, then schedule) and by a job removing itself when its setup is gone. | user |
+| ~~Scheduler pulls schedules through CoreAI; CoreAI also sends a hint~~ **Superseded 2026-11-14** (see the row above): CoreAI pushes schedules to the Scheduler | Distributor pushes schedules to Scheduler; Scheduler reads Distributor directly | No reconciler is needed once the Scheduler is the only store. | not given |
+| Model proposes JSON actions, C# executes | MCP server or tools for the CLI | Keeps the no-tools / no-MCP / no-secrets rule; Codex cannot be scoped to a tool allowlist. | not given |
+| Everything Gateway does goes Gateway → CoreAI, including chat bookkeeping that CoreAI forwards to Distributor | Gateway calls Scheduler for `/digest`, or Distributor for feed writes or bookkeeping | One entry point and one authorization path. Gateway alone sees Telegram updates, so it originates chat lifecycle, target and verification calls, but CoreAI carries them. CoreAI ↔ Scheduler is a runtime cycle, so no compose `depends_on` CoreAI → Scheduler. | not given |
+| Separate digest Hangfire server | One server with a lower `WorkerCount` | One server's worker count would also throttle backups and CLI updates. (Raised by Codex.) | not given |
+| Chat is the owner of feeds; User stays for people, identities, memory and audit | User owns feeds; chat-only with no User table | The bot is added to channels and groups, not only private chats, so `chat.id` is what subscriptions hang on. Memory is a person's, and keeping every user id and field now makes a later user ↔ chat link additive. (Owner's decision.) | user |
+| Actor, conversation and target are separate ids; actor is a tagged User \| Chat | One user id per request | A channel post has no `from`; an admin manages a channel from another chat; `getChatMember` takes a user id, so a `sender_chat` actor needs its own rule. (Raised by Codex.) | not given |
+| Destination (address + can it receive) split from `DestinationGrant` (which owner chat may route there) | One globally unique destination row with one owner and status | Chat Y reusing chat X's address would either skip verification or overwrite X's ownership. (Raised by Codex.) | not given |
+| Selected target stored in Distributor, checked lazily per message; dialog `manage_chat` returns `TargetAuthorizationRequired` and Gateway resubmits | Gateway attaches every manageable chat to every message | Scanning every chat the bot is in costs one Telegram call per chat per message. CoreAI can't ask Telegram, and Gateway gains no inbound API. (Raised by Codex.) | not given |
+| Group and channel admin rights checked live with Telegram on every action, fail closed; observations stored but never trusted | Persisted `FeedMember` / `UserChat` grants | An admin removed in Telegram must lose access without a sync job. The bot must be a group admin for `getChatMember` to be reliable. (Raised by Codex.) | not given |
+| Channels and groups are configured from an admin's private chat; inside them only `/commands` | Setup dialog inside the channel | A channel dialog is public to every subscriber, and ordinary posts must never be read as configuration. (Raised by Codex.) | not given |
+| Sessions keyed by actor + conversation + target; run locks by target feed | Everything keyed by target chat | Target-only sessions would resume admin A's dialog for admin B, or inside the channel. (Raised by Codex.) | not given |
+| Stable internal `Chat.Id`; Telegram id and self-destination move together on migration | Telegram chat id as the key | A group → supergroup upgrade changes `chat.id` and would strand the feed. (Raised by Codex.) | not given |
+| `run_id` idempotency + digest delivery outbox | `run_id` uniqueness alone | Uniqueness alone would make a retry skip a publish that never happened. Outbox in the same transaction gives one logical digest per run with at-least-once transport; duplicates after an ambiguous external send are an accepted risk. (Raised by Codex.) | not given |
+| Separate `idempotency_key` on `EnqueueDigestRun` | Hangfire job id only | A lost enqueue response must return the existing run, not enqueue a second one. (Raised by Codex.) | not given |
+| One Kafka message per destination | Several addresses per channel in one message | Publisher's map is one address per channel; fanning out keeps Publisher unchanged. (Raised by Codex.) | not given |
+| Frozen `DigestRunContext` per run | Re-read the live feed on each retry | A retry must read the same sources and routing as the first attempt. (Raised by Codex.) | not given |
+| Gateway verifies and rechecks channel destinations by polling `Pending`/`Verified` rows | Gateway called synchronously by CoreAI; recheck before each dispatch | Gateway has no inbound API; polling adds none. Revocation detection is hour-scale, but the outbox enforces it at send time. (Raised by Codex.) | not given |
+| Frozen run context holds final effective values, including CoreAI defaults | Fill defaults from config on each attempt | A config deploy must not change a run being retried. (Raised by Codex.) | not given |
+| Personalization only when the owner is the user's private chat and every destination is theirs | Memory of any chat applies to all its feeds | Stops private memory leaking into a group chat or a channel digest, including a channel its admin manages. (Raised by Codex.) | not given |
+| Both dialog and commands/buttons for every subscription task, through one action layer | Dialog only; commands only | Owner's request. One `IAssistantAction` per task keeps results identical across the two doors. | user |
+| Setup is a C# state machine with persisted, revisioned state and an atomic finish | Model-led conversation; state in the in-memory chat session | Setup spans hours and must never half-apply. The model only parses free-text answers. (Persistence, revisions and atomic commit raised by Codex.) | not given |
+| "Unsubscribe fully" clears subscriptions and pauses schedules; no data deletion | `delete_me` in the same step | Different intent and risk. Deleting data is a later feature. Another chat's feeds are never touched. (Raised by Codex.) | not given |
+| Configurable taxonomy; C# ranking; model only explains | Hardcoded tag enum; model ranks | Ranking stays deterministic and testable. Taxonomy changes need no code. Raw interests are kept so they can be re-mapped. (Taxonomy as config raised by Codex.) Using TypeSafe Jev as the engine is an open idea for the 6b plan (question 12). | not given |
+| Source classification is eventual and never blocks subscribe | Classify before allowing subscribe | A new source has no posts until demand makes the crawler start it. (Raised by Codex.) | not given |
+| Persisted, byte-capped button tokens; every callback acknowledged | Raw ids in `callback_data`; tokens in chat session | Telegram's 64-byte limit, stale-button safety, and clients waiting for the acknowledgement. (Raised by Codex.) | not given |
+| Step 6 split into 6a (actions, commands, buttons) and 6b (setup, recommendations) | One step | Each half is a reviewable plan that ships on its own. | not given |
+| v1 simplifications (1.1): a feed is owned by the person who created it (identity reference), many per person, generated once and copied to every destination; no admin checks, membership, conversation target, audit log or grants; migration seed; people move to a later User service | Chat-owned feeds with live admin checks (the model above); user tables in Distributor | Owner's decision (2026-11-14). Personal ownership answers "who may change this digest" without admin checks; one feed with many destinations avoids repeated AI runs; identity references keep the later Keycloak-backed User service free of a Distributor data migration. | user |
+| Steps 2–4 prepare one service each (Distributor, UserService, Scheduler) with no caller; CoreAI connects everything in step 5 | Step 2 = Distributor + CoreAI demand sync, then digest by feed, then Scheduler | Owner's decision (2026-11-13/14). Each preparation step is tested inside one service, and the switch to the new flow happens once. Cost: step 5 is larger, and step 2's outbox and step 4's reconciler sit unused until it ships, so the reconciler ships behind a flag. | user |
+| ~~Keycloak is the source of truth for people; UserService (step 3) wraps its admin API and stores only profile metadata and memory; merges are manual in Keycloak; feeds store login references~~ **Superseded 2026-11-18** (next row) | `User`/`UserIdentity` tables in Distributor; UserService as the record with Keycloak as one linked login | Owner's decision (2026-11-14), matching `keycloak.md`'s settled points (Keycloak UUID canonical, no service-owned identity table). Feeds owned by a login reference survive a manual merge that deletes one Keycloak user; only UserService's UUID-keyed rows need `MergeUserData`. | user |
+| UserService owns people, logins and memory in its own DB `svtlv_users` and creates users itself from the caller's own login; every RPC is caller-scoped (no user id in any request); Keycloak (lookup on a miss, periodic sync), merge, an admin API and the actor token come in a later plan; feeds store login references | Keycloak as the source of truth with UserService as a wrapper around its admin API (2026-11-14); merge by hand in Keycloak; no identity table in UserService; UserService as a Keycloak-bound service already in step 3 | Owner's decision (2026-11-18), after the Keycloak experiment. Step 3 gets no Keycloak call, secret or package, so it ships and is tested inside one service. Keycloak enforces no uniqueness for `telegram_id` or a federated external id (experiment Q2, Q4), so UserService needs its own unique index on (`Provider`, `ExternalId`) in any case. A caller-scoped API keeps CoreAI from reading or changing another user's data. Feeds still store login references, so Distributor data does not change, and the later plan reassigns owners with an operator RPC. | user |
 
 ## 14. UserService (step 3)
 
@@ -899,3 +917,9 @@ These are the owner's decisions of 2026-11-18 for a **future plan**. Step 3 only
 **Note:** the order puts the delete last and makes every step idempotent. If a step fails in the middle, both users are still valid, and a retry finishes the flow. Digests still owned by a login string (`telegram:…`) follow the merge as well, because the login now belongs to the survivor.
 
 **Keycloak experiment facts the later plan relies on** (`docs/architecture/keycloak.md`): `manage-users` can grant `Administrator`, reset passwords and delete users, so the credential must live in one component only; the token from inside the compose network is `unverified` (Q6b), so the first Keycloak call of the later plan proves it; the manual merge and first-broker-login questions (Q7, Q8) stay open.
+
+## 15. Risks and owner actions
+
+- Risk: step 5 is the first step where the new pieces run in production.
+- Risk: the seed of step 2 is not yet checked on a real copy of the production database.
+- Owner action: run the checks in *Post-Completion* of the plan of step 2 after the deploy.

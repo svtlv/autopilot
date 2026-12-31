@@ -136,22 +136,23 @@ def folder_gone(step, story):
 
 def folder_again(flow, sid, folder, branch, ask):
     """Make the removed worktree folder of the story sid again from its branch: (True, None) when
-    it is there, else (False, what ask gives). ask(why): the driver question of the story,
+    it is there, else (False, what ask gives). ask(why, error): the driver question of the story,
     `branch-gone` when the branch is gone, else `worktree`."""
     repo = (flows.load_flow(flow) or {}).get('repo')
     try:
         steps.revive_worktree(flow, repo, folder, branch)
     except (flows.FlowError, common.LockTimeout, OSError) as exc:
-        note(flow, f'the conductor could not make the worktree {folder} again',
-             common.one_line(exc))
-        return False, ask('branch-gone' if isinstance(exc, steps.BranchGone) else 'worktree')
+        problem = common.one_line(exc)
+        note(flow, f'the conductor could not make the worktree {folder} again', problem)
+        return False, ask('branch-gone' if isinstance(exc, steps.BranchGone) else 'worktree',
+                          error=problem)
     note(flow, f'the conductor made the worktree {folder} of {name_of(sid)} again',
          f'from the branch {branch}')
     return True, None
 
 def worktree(flow, sid, step, story, ready, ask):
     """`design worktree` of the story (journaled: a second call reuses the open worktree), then
-    `ready_worktree`. ask(): the driver question `worktree` of the story. None, or the result of
+    `ready_worktree`. ask(error): the driver question `worktree` of the story. None, or the result of
     ask."""
     state = step.get('state') or 'queued'
     if state != 'queued' and step.get('worktree'):  # planning: the worktree is open
@@ -159,7 +160,7 @@ def worktree(flow, sid, step, story, ready, ask):
         other = None if story['plan_session'] else wrong_folder(flow, sid, step['worktree'])
         if other:  # before an open merge in it: that would be the merge of another branch
             note(flow, f'the conductor could not prepare the worktree of story {sid}', other)
-            return ask()
+            return ask(error=other)
         return ready_worktree(flow, sid, step['worktree'], story, ask)
     if state == 'queued' and sid not in ready:
         return None  # no free slot now: the next pass tries again
@@ -171,9 +172,9 @@ def worktree(flow, sid, step, story, ready, ask):
         return None
     except conductheal.FAILED_STARTS as exc:
         sys.stdout.write(out.getvalue())
-        note(flow, f'the conductor could not open the worktree of story {sid}',
-             problem_of(exc, out.getvalue()))
-        return ask()
+        problem = problem_of(exc, out.getvalue())
+        note(flow, f'the conductor could not open the worktree of story {sid}', problem)
+        return ask(error=problem)
     sys.stdout.write(out.getvalue())
     note(flow, f"the conductor opened the worktree of story {sid}: {made.get('worktree')}",
          'design worktree' + (' (reused)' if made.get('reused') else ''))
@@ -238,9 +239,9 @@ def ready_worktree(flow, sid, wt, story, ask):
             flows.set_step(flow, sid, 'running', session=newer or run, extra=kept,
                            reason=f'the story goes on with its done run {run}')
     except openmerge.FAILURES as exc:
-        note(flow, f'the conductor could not prepare the worktree of story {sid}',
-             problem_of(exc, ''))
-        return ask()
+        problem = problem_of(exc, '')
+        note(flow, f'the conductor could not prepare the worktree of story {sid}', problem)
+        return ask(error=problem)
     if run:
         stage = 'merge' if kept else 'ran'
     else:

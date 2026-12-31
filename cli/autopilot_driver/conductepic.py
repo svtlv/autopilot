@@ -101,7 +101,8 @@ from . import (
     epicready, epicstage, epicstory, epicsync, finalpr, flowclean, flowdone, flowend, flows,
     mergedrequest, openmerge, publishretry, steps)
 from .conductasks import (
-    CI, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, MERGE, MERGED_PARTS, UNPROVED, proof_key, write_problem)
+    CI, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, MERGE, MERGED_PARTS, UNPROVED, WITH_NO_PROOF, proof_key,
+    write_problem)
 from .conductepicask import ask_epic, epic_record, opened_by_hand, save_epic, wait_epic
 
 EPIC = epicstory.EPIC_ID
@@ -225,8 +226,8 @@ def base_cycle(conductor, info):
     asked = epic_record(conductor.flow)['ask']
     if asked and asked.get('why') == EPIC_PUBLISH:
         return wait_epic(conductor, asked)
-    return cycle(conductor, MERGE, info, ask=lambda why: ask_epic(conductor, why)
-                 if why == EPIC_PUBLISH else None)
+    return cycle(conductor, MERGE, info, ask=lambda why, error=None:
+                 ask_epic(conductor, why, error=error) if why == EPIC_PUBLISH else None)
 
 
 def cycle(conductor, event, info, files=None, ask=None):
@@ -357,7 +358,7 @@ def base(conductor, info, ask=None):
         return None
     if held and not all(map(conductend.ended, (info.get('steps') or {}).values())):
         epicdirty.report(flow, info, {})  # `base_cycle`: no final request while stories are left
-        return ask(EPIC_PUBLISH)
+        return ask(EPIC_PUBLISH, error=epicdirty.DIRTY)
     if held:
         return from_pushed(conductor, info)
     saved = epic_record(flow)
@@ -397,7 +398,7 @@ def base(conductor, info, ask=None):
         return None
     if tried.kind == publishretry.SPENT:
         note(flow, 'the conductor could not bring the base into the epic branch', tried.problem)
-        return ask(EPIC_PUBLISH)
+        return ask(EPIC_PUBLISH, error=tried.problem)
     got = tried.out
     if 'merged_request' in got:
         return merged(conductor, got['merged_request'])
@@ -427,7 +428,7 @@ def from_pushed(conductor, info):
     if got.kind == publishretry.WAIT:
         return None
     if got.out is None:  # no try was left, so none ran: the question of the last try
-        return ask_epic(conductor, epic_record(flow).get('refused') or EPIC_PUBLISH)
+        return ask_epic(conductor, epic_record(flow).get('refused') or EPIC_PUBLISH, error=epicdirty.DIRTY)
     if 'merged_request' in got.out:
         return merged(conductor, got.out['merged_request'])
     if got.out.get('pr'):
@@ -437,7 +438,7 @@ def from_pushed(conductor, info):
         note(flow, epicdirty.NOT_OPENED, got.problem)
     why = EPIC_USER if got.out.get('request_state') else EPIC_PUBLISH  # closed or merged: the user
     save_epic(flow, refused=why)
-    return ask_epic(conductor, why)
+    return ask_epic(conductor, why, error=got.problem or epicdirty.DIRTY)
 
 
 # the final request ---------------------------------------------------------------------------
@@ -449,7 +450,8 @@ def request(conductor, info):
     if isinstance(why, mergedrequest.Merged):
         return merged(conductor, why)
     if why:
-        return None if why == publishretry.WAIT else ask_epic(conductor, why)
+        return None if why == publishretry.WAIT else ask_epic(
+            conductor, why, error=epic_record(conductor.flow).get('error'))
     return GO if flowdone.epic_published(flows.load_flow(conductor.flow) or info) else None
 
 
@@ -509,7 +511,7 @@ def open_request(flow, info):
             why = EPIC_USER if got.out.get('request_state') else EPIC_NO_PR
             said = 'the publish of the epic opened no pull request'
         note(flow, said, got.problem)
-        save_epic(flow, refused=why, tried=tried)
+        save_epic(flow, refused=why, tried=tried, error=conductprompt.shortened(got.problem))
         return why
     conductpush.went_through(flow, EPIC)
     if 'merged_request' in got.out:
@@ -562,12 +564,12 @@ def no_proof(conductor, pr, sha, entry):
             return None
         if tried.kind == publishretry.SPENT:
             note(flow, 'the conductor could not read the final request', tried.problem)
-            return ask_epic(conductor, EPIC_PUBLISH)
+            return ask_epic(conductor, EPIC_PUBLISH, error=tried.problem)
         if tried.out:
             return merged(conductor, tried.out)
     write_problem(flow, EPIC, sha, pr, key, entry, (), 'the end of the flow')
     stage(flow, epicstage.FINAL, f'{pr}: {key}', ref=epicstage.USER)
-    return ask_epic(conductor, EPIC_USER)
+    return ask_epic(conductor, EPIC_USER, error=WITH_NO_PROOF[key][0])
 
 
 def merged(conductor, found):

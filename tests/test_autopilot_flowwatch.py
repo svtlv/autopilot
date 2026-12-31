@@ -138,7 +138,7 @@ class FlowText(unittest.TestCase):
             '(2 running, 3 failed) · waiting for you: flow-1.q1 (worker story-2) · 2 more open '
             'question(s)',
             'FLOW active → stopping',
-            updateblock.OPEN_MARK,
+            updateblock.FLOW_MARK,
             '```text',
             '[Story 2: Api · run] task 1 done',
             'Story 3: Web: running → failed (tests fail)',
@@ -193,8 +193,8 @@ class UpdateBlock(unittest.TestCase):
 
     def block_of(self, text):
         lines = text.splitlines()
-        first, last = lines.index(updateblock.OPEN_MARK), lines.index(updateblock.CLOSE_MARK)
-        self.assertEqual(lines.count(updateblock.OPEN_MARK), 1)
+        first, last = lines.index(updateblock.FLOW_MARK), lines.index(updateblock.CLOSE_MARK)
+        self.assertEqual(lines.count(updateblock.FLOW_MARK), 1)
         return lines[:first], lines[first + 1:last], lines[last + 1:]
 
     def test_the_progress_lines_are_in_one_block_and_the_action_lines_are_not(self):
@@ -214,6 +214,12 @@ class UpdateBlock(unittest.TestCase):
         self.assertNotIn('LOST', body)
         self.assertTrue(any(line.startswith('LOST session s-lost') for line in after))
         self.assertTrue(any(line.startswith('next: run AP flow next') for line in after))
+
+    def test_the_chat_adds_no_text_to_the_block_of_a_flow(self):
+        text = flowwatch.flow_text(progress_report())
+        self.assertNotIn(updateblock.OPEN_MARK, text)
+        self.assertNotIn('1 to 3', text)
+        self.assertIn('add no sentences of your own', updateblock.FLOW_MARK)
 
     def test_the_lines_to_check_are_the_first_lines_the_head_of_a_switch_and_the_rest(self):
         shown, check = flowtext.progress_lines(progress_report())
@@ -255,7 +261,7 @@ class UpdateBlock(unittest.TestCase):
         self.assertEqual(updateblock.fenced_bodies(text), ['[plan] ran `x` and ```y```'])
         quiet = flowwatch.flow_text(progress_report(
             switches=[], updates=[], steps_changed=[], closed=[], heartbeat=True))
-        self.assertNotIn(updateblock.OPEN_MARK, quiet)
+        self.assertNotIn(updateblock.FLOW_MARK, quiet)
         self.assertIn('NO NEWS', quiet)
 
 
@@ -280,6 +286,36 @@ class FlowNext(Clocked):
         self.assertEqual(common.read_json(folder / 'seen.json'), cursor)
         out = self.next()
         self.assertEqual((out['question']['qid'], out['question']['reminder']), (qid, True))
+
+
+class UnshownDraft(Clocked):
+    """The answer of an agent to a draft that nobody saw."""
+
+    def answer(self, qid, by='agent', reason='trivial: it fits the scope', **answer):
+        return questions.answer(qid, by=by, reason=reason, **(answer or {'action': 'accept'}))
+
+    def notes(self):
+        return [e['text'] for e in common.read_jsonl(
+            self.state / 'flows' / self.flow / 'decisions.jsonl') if e['kind'] == 'note']
+
+    def draft(self, decision):
+        return self.add('Accept the draft?', kind='draft', options=None, decision=decision)
+
+    def test_it_gets_the_warning_with_each_reason_and_action(self):
+        for decision, answer in (('design', {'action': 'accept'}), ('draft', {'action': 'accept'}),
+                                 ('design', {'action': 'revise', 'text': 'add a test'})):
+            with self.subTest(decision=decision, answer=answer):
+                qid = self.draft(decision)
+                self.assertIn('was never shown to the user', self.answer(qid, **answer)['warning'])
+                self.assertIn(f'answered without showing {qid} to the user', self.notes())
+
+    def test_a_shown_draft_and_the_answer_of_the_user_get_none(self):
+        shown, seen = self.draft('design'), self.draft('design')
+        questions.shown(shown)
+        self.assertNotIn('warning', self.answer(shown))
+        self.assertNotIn('warning', self.answer(seen, by='user'))
+        self.assertNotIn('warning', self.answer(self.add(), choice=1))  # a routine question
+        self.assertEqual(self.notes(), [])
 
 
 class ChatPosts(Clocked):

@@ -1,10 +1,10 @@
 ---
 name: autopilot-design
-description: This skill should be used when the user runs "/autopilot-design" or "$autopilot-design", or asks to "design this", "write an epic", "plan an epic", "write a design document for autopilot", "split this into stories", "design it before planning" or "convert this svtlv design into an epic". It starts an epic flow from a task. The conductor runs ralphex --design and takes the recommended answer for routine questions. It sends questions that need user input to the queue and links to the full draft when review needs user input. The runner writes the epic in docs/designs/<YYYYMMDD>-<slug>.md. A design check verifies the format. The design-review question controls when the stories start. The skill also gives the epic format, the story rules and steps to convert an svtlv design into an epic.
+description: This skill should be used when the user runs "/autopilot-design" or "$autopilot-design", or asks to "design this", "write an epic", "plan an epic", "write a design document for autopilot", "split this into stories", "design it before planning" or "convert this svtlv design into an epic". It starts an epic flow from a task. The conductor runs ralphex --design and takes the recommended answer for routine questions. It sends questions that need user input to the queue, and the question of a draft holds its full explanation and a link to it. The runner writes the epic in docs/designs/<YYYYMMDD>-<slug>.md. A design check verifies the format. The design-review question controls when the stories start. The skill also gives the epic format, the story rules and steps to convert an svtlv design into an epic.
 argument-hint: "[task description | --convert <design file>]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill
 metadata:
-  version: "2.26.0"
+  version: "2.27.0"
 ---
 
 # Autopilot Design
@@ -13,7 +13,8 @@ Start an epic: a design document that gives the overall design and a
 high-level plan of stories. Each story later becomes one ralphex plan, one
 run and one pull request. The design step of the plan runner writes the
 epic. The conductor of the driver runs it with no subagent. The chat starts
-the flow and then only watches it.
+the flow. Then it is only a relay: it runs an `AP` command, shows its text and
+relays a question or an answer.
 
 ```
  task ─► AP flow start --kind complex ─► conductor ─► ralphex --design
@@ -26,7 +27,8 @@ the flow and then only watches it.
                                                          └─ no: the flow stops ─► report
 ```
 **Note:** The driver saves the full draft before review. If the review needs
-user input, the chat shows a summary and links to the draft. The runner
+user input, the question holds the full explanation of the draft and a link to
+it. The runner
 writes the approved epic after acceptance. The supervisor then removes the
 review copy if it has no local edits.
 
@@ -49,7 +51,7 @@ Nothing follows a question.
 
 | Question | Kind |
 |---|---|
-| A critical clarifying question of the runner (`question`), a critical review of the epic file (`design`), the approval to start stories (`design`) | Timed: through the queue, then plain text with the notification |
+| A clarifying question of the runner that needs the user (`question`), the review of the epic draft (`design`), the approval to start stories (`design`) | Timed: through the queue, then plain text with the notification |
 | An optional setup item or update (Step 0) | Timed: plain text, then the notification |
 | A required setup item (Step 0), the task description (Step 1), a question with no safe default (no recommendation) | Untimed: plain text, no timer |
 
@@ -114,17 +116,18 @@ stage shows these parts:
 
 | Part | What the chat does |
 |---|---|
-| A critical clarifying question of the runner | Relay it ("Relay a Question" in `orchestrator.md`) |
-| A trivial clarifying question | Nothing: a decision model answers it, and `flow next` shows one `⏩` line |
-| Review of the epic file | Read the full file in `docs/designs/`. Apply the recommendation if the review is trivial. For a critical review, explain and summarize the epic, link to the file, and ask. A revision updates the same file. After a direct edit, reply `edited` |
-| A format problem of the written epic | Nothing: a decision model fixes it (`design-format`), or the queue gets a critical question |
-| The design-review question (`Start the stories of this epic?`) | Show its details file, then relay it ("The Design-Review Question" in `orchestrator.md`) |
+| A clarifying question of the runner that needs the user | Relay it ("Relay a Question" in `orchestrator.md`) |
+| A routine clarifying question | Nothing: a decision model answers it, and `flow next` shows one `⏩` line |
+| The review of the epic draft | Relay it. The text holds the full explanation, the link to the draft in `docs/designs/` and, when there are format problems, the link to their list. The user can reply `accept`, `revise: <text>`, `edited` (after a direct edit of the file) or `reject` |
+| A format problem of the written epic | Nothing: a decision model fixes it (`design-format`), or the queue gets a question |
+| The design-review question (`Start the stories of this epic?`) | Relay it. The text starts with the full explanation of the epic ("The Design-Review Question" in `orchestrator.md`) |
 
-The conductor writes `<flow_dir>/epic-explain.md` with no model before the
-design-review question. It uses the compact built-in report. That file is the
-`--details-file` of the question: the design-review details file. Show it
-in short form, with a link to the full epic, before the question. For the
-draft and the epic, follow "Reports for the User" in `report.md`.
+Before each question about the draft or the epic, the driver writes the full
+explanation with no model: the goal, each story with its reason, the order, the open
+questions, the decisions, the risks and what changed since the last text. `AP question
+shown` prints it before the question. Show this text in full and unchanged. Read no file
+for the user, write no summary and judge no review. With a CLI older than 1.4.0
+(`AP --version`), follow "An older CLI" in "Relay a Question".
 
 On a yes, the conductor runs `design start`: the integration branch
 `epic/<slug>` and the stories. After that, a change of a story is a change
@@ -135,13 +138,14 @@ edit of the epic file.
 
 The flow ends `done`, or `stopped` after a no, a `reject` or a stop of the user.
 Each end gives one final report, and the driver makes its text. Show it as "The Final
-Report" in `report.md` says, and see "End the Flow" in `orchestrator.md`:
+Report" in `report.md` says, then mark each flow that it shows. Correct nothing after the
+end ("End the Flow" in `orchestrator.md`):
 
 | End | What it means |
 |---|---|
-| `done`, `complete` | The epic pull request is ready to merge. If a conflict or a failed check appears between `done` and the report, it is work to do, not an open item and not a question: correct it first |
+| `done`, `complete` | The epic pull request is ready to merge. The owner merges it and handles a later conflict or a failed check |
 | `done`, `incomplete` | A problem is open: a story is blocked, the final checks failed, or the design stage had no result. The report names each problem with the action of the user. A draft lists them when a story is merged |
-| `stopped` | After a no, name the epic file below the report: it stays in `docs/designs/`, and no story starts |
+| `stopped` | After a no, the epic file stays in `docs/designs/`, and no story starts |
 
 **Note:** `AP flow status --flow <flow>` gives `state` and `result`.
 

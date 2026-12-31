@@ -16,20 +16,20 @@ import sys
 import time
 from pathlib import Path
 
-from . import common, delivery, qshow
+from . import common, delivery, qcontext, qexplain, qshow
 from .common import DRAFT_ACTIONS, now, one_line, read_json, YESNO
 from .timing import fmt_duration, load_policy, NOT_ASKED, parse_duration
 from .watch import queue_lock
-from .design import blob_hash, flow_design_rel
 from .answers import answer_to, AnswerError, read_text_file
 from .delivery import (
     find_session, flow_log, move_questions, OPEN, open_prompt_of, prompt_question, save,
     STALE)
 from .qshow import never_expires, prompt_shape
+from .qsource import design_review, question_story, QuestionError
 from .flowdone import reopen
 from .flows import (
     DONE, FlowError, flow_questions, load_flow, queue_of, renew_lease, require_flow,
-    run_flow_command, story_label, takes_auto, unanswered)
+    run_flow_command, takes_auto, unanswered)
 
 KINDS = ('question', 'choice', 'yesno', 'draft')  # `text` comes only from a session prompt
 NEEDS_RECOMMENDATION = ('choice', 'yesno', 'draft')
@@ -42,10 +42,6 @@ QUEUE_WORDS = {  # what `question answer` says when the answer is missing: see a
 }
 QID_RE = re.compile(r'(?P<flow>[A-Za-z0-9][A-Za-z0-9._-]*)\.q(?P<n>[0-9]+)')
 POLL_S = float(os.environ.get('AUTOPILOT_QUESTION_POLL_S', 1))  # `question wait` checks
-
-
-class QuestionError(FlowError):
-    """A queue command that cannot be done; the text says why and what to do."""
 
 
 def parse_qid(qid):
@@ -265,38 +261,24 @@ def view(q, questions):
             'answer': q.get('answer'), 'delivered': q.get('delivered'),
             'story': q.get('story'), 'design_review': q.get('design_review'),
             'accepted': q.get('accepted'), 'accept_error': q.get('accept_error'),
+            'context': q.get('context'),
+            'explain': {k: v for k, v in (q.get('explain') or {}).items()
+                        if k in ('source', 'blob', 'file', 'seen')} or None,
             **{k: q[k] for k in ('edited_file', 'stale_reason', 'kept_answer', 'shown_by',
                                 'never') if q.get(k)}}
 
 
-def design_review(flow, info, path, kind):
-    """The {path, blob} a design-review question approves (question add --approve-design)."""
-    if info.get('kind') != 'complex':
-        raise QuestionError(f"flow {flow} is {info.get('kind')}: only a complex flow has an "
-                            'epic to approve')
-    if kind not in (None, 'yesno'):
-        raise QuestionError('--approve-design asks a yes/no question: drop --kind or use yesno')
-    path = Path(path)
-    if not path.is_file():
-        raise QuestionError(f'epic file not found: {path}')
-    return {'path': flow_design_rel(path, info), 'blob': blob_hash(path.read_bytes())}
-
-
-def question_story(info, session_dir):
-    """The story a question is about: the step of its session."""
-    step = (read_json(session_dir / 'session.json', {}) or {}).get('step') \
-        if session_dir else None
-    return story_label(info, step)
-
-
 def add(flow, sender, question, reason, decision, options=None, kind=None, recommend=None,
         recommend_text=None, details_file=None, session=None, prompt=None, approve_design=None,
-        never=False):
+        never=False, explain=None, context=None):
     """Add a question at the end of the flow's queue; returns its view (already answered when
     it is not asked: skip_asking). A session prompt has one question: when it has one already
     (of a lost session or worker), this is the view of it. never: the new question has no end.
     With approve_design (an epic file) it is the design-review question: a yes records the
     file's revision as accepted (design start takes only that revision).
+    This question and a draft question get their explanation here (`qexplain.begin`), and explain is
+    the one of an implement question (`qexplain.of_plan`). context: what happened, why now and the
+    effects (`qcontext`); a caller that gives none gets the one of its sender (`qcontext.of_question`).
     """
     info = require_flow(flow)
     if info.get('state') == DONE:  # a done flow shows no question
@@ -351,9 +333,8 @@ def add(flow, sender, question, reason, decision, options=None, kind=None, recom
             raise QuestionError('a choice needs two or more --option values')
     if kind not in KINDS + ('text',):
         raise QuestionError(f"bad kind {kind!r}: use {', '.join(KINDS)}")
-    warning = qshow.details_warning(details_file) if review else None
     details = None
-    if details_file and not warning:  # a design-review question is added without a usable file
+    if details_file and not (review and not Path(details_file).is_file()):  # it has its explanation
         details = Path(details_file)
         if not details.is_file():
             raise QuestionError(f'details file not found: {details_file}')
@@ -389,19 +370,24 @@ def add(flow, sender, question, reason, decision, options=None, kind=None, recom
                  'shown': None, 'deadline': None, 'remind_at': None, 'reminded': False,
                  'never': never, 'no_end': never, 'extended_s': None, 'answer': None,
                  'story': question_story(info, find_session(bound[0]) if bound else None),
-                 'design_review': review, 'flow_ends': info.get('ends') or 0}  # see `sweep`
+                 'design_review': review, 'flow_ends': info.get('ends') or 0,  # see `sweep`
+                 'explain': explain}
+            q['context'] = context or qcontext.of_question(q, w)
+            qexplain.begin(q, approve_design)
+            if review:
+                q['details_file'] = details or q['explain']['file']
             questions.append(q)
         q['from'] = sender  # the worker that waits for the answer now
         save(q)
         if takes_auto(load_flow(flow), q):  # as `sweep`
             skip_asking([q])
     renew_lease(flow, sender, 'question add')
-    out = view(q, questions)
-    return dict(out, warning=warning) if warning else out
+    return view(q, questions)
 
 
 def shown(qid):
-    """The orchestrator showed the head question: its timer starts now (only once)."""
+    """The orchestrator showed the head question: its timer starts now (only once). The text holds the
+    explanation of the source as it is now (`qexplain.update`), also in a second show."""
     flow, _ = parse_qid(qid)
     require_flow(flow)
     with queue_lock(flow):
@@ -412,11 +398,13 @@ def shown(qid):
         if head['seq'] != q['seq']:
             raise QuestionError(f"{qid} is not the head of the queue: show {head['qid']} first "
                                 '(one question at a time)')
+        qexplain.update(q)
         again = bool(q.get('shown'))
         if not again:
             show(q)
         elif q.pop('shown_by', None):  # a driver timer (`qnudge.unwatched`): the user saw it
             save(q)
+        qexplain.save_seen(q)
         v = view(q, questions)
         return dict(v, already_shown=again, text=qshow.plain_form(v, v['default_in_s']))
 
@@ -441,7 +429,7 @@ def answer(qid, choice=None, action=None, text=None, by='user', reason=None):
         if unanswered(q):
             a = resolve(q, choice, action, text)
             why = one_line(reason) or None if reason else None
-            warning = qshow.unshown_warning(q, by, a, why)  # the state is still open
+            warning = qshow.unshown_warning(q, by)  # the state is still open
             settle(q, a, by, why)
             if warning and (q['state'] == 'answered' or q.get('kept_answer')):
                 flow_log(q, kind='note', by=by, text=f'answered without showing {qid} to the '
@@ -479,10 +467,11 @@ def answer_reply(qid, reply, by='user', reason=None):
     except (qshow.ReplyError, QuestionError) as exc:
         v = view(q, questions)
         return {'understood': False, 'reason': str(exc),
-                'text': qshow.plain_form(v, v['default_in_s'])}
+                'text': qshow.plain_form(v, v['default_in_s'], full=False)}
     if what == 'more':
         out = extend(qid, by=f'{qshow.MORE_MINUTES}m', never=arg)
-        return dict(out, understood=True, text=qshow.plain_form(out, out['default_in_s']))
+        return dict(out, understood=True, text=qshow.plain_form(
+            out, out['default_in_s'], full=False))
     return dict(answer(qid, **arg, by=by, reason=reason), understood=True)
 
 

@@ -305,7 +305,12 @@ class NotTouched(LegacyDecision):
         common.write_json(self.state / 'sessions' / self.lost / 'inbox' / '1.json', {'stop': True})
         self.before = upgrade.files_of(self.state)
         items = self.recover()['items']
-        self.assert_nothing_changed()
+        after, folder = upgrade.files_of(self.state), f'flows/{self.flow}/'
+        [q] = self.driver_questions()  # the command asks the user, and it changes nothing else
+        self.assertEqual({name for name in after if after[name] != self.before.get(name)},
+                         {folder + 'blocked-1.md', f"{folder}questions/q{q['seq']}.json",
+                          folder + 'leases/driver.json'})
+        self.assertEqual((set(self.before) - set(after), self.jobs()), (set(), []))
         self.assertNotEqual(self.status(self.lost)['status'], 'stopped')
         # the chat gets no `AP resume`: it would start a new session with no stop
         self.assertNotIn(f'AP resume {self.lost}', [i.get('command') for i in items])

@@ -19,7 +19,7 @@ each value safe. A record can be missing or old: its place then has a short fixe
 the retry limits have no part here: they are in the JSON of the report.
 
 Layer: this module imports `publish`, `reportwork`, `retry`, `termhead`, `termtext` and `timing`.
-`reportgroup` and `termwatch` import it.
+`reportgroup`, `termwatch` and `recoverask` import it.
 """
 import re
 

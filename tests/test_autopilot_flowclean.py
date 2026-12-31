@@ -501,7 +501,7 @@ class Driver(EpicCase):
             self.assertEqual(flows.load_flow(self.flow)['report_git']['branch'], EPIC)  # the report
         self.set(self.flow, state='active')
         qid = conductprompt.driver_question(self.flow, 'Stop the flow, or try again?',
-                                            ['Stop the flow', 'Try again'], 'why')
+                                            ['Stop the flow', 'Try again'], 'why', why='start')
         questions.answer(qid, choice=1)
         flowclean.tidy(self.flow)
         self.assertEqual(self.there(*self.one), (True, True, True))
@@ -554,7 +554,8 @@ class Driver(EpicCase):
         self.assertEqual(self.kept(self.flow, EPIC), 'request')
 
     def test_flow_done_cleans_up_after_the_end(self):
-        qid = conductprompt.driver_question(self.flow, 'Go on?', ['Yes', 'No'], 'why')
+        qid = conductprompt.driver_question(self.flow, 'Go on?', ['Try again', 'Stop the flow'], 'why',
+                                            why='start')
         with self.assertRaisesRegex(flows.FlowError, 'a question waits'):
             flowcmd.finish_flow(self.flow)
         self.assertTrue(self.one[0].is_dir())  # no end, no clean-up

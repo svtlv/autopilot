@@ -27,8 +27,8 @@ sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductlaunch, conductpush, conductrec, decidestore, epicdirty, epicmerge,
-    epicsync, finalpr, flowdone, flowresume, flows, gitlock, guard, mirror, prhost, publish,
-    rebuild, retry, side, steps, supervisor, takeover, watch, worktree)
+    epicexplain, epicsync, finalpr, flowdone, flowresume, flows, gitlock, guard, mirror, prhost,
+    publish, rebuild, retry, side, steps, supervisor, takeover, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -136,6 +136,23 @@ class Restore(MirrorRepo):
         path.unlink()
         self.assertTrue(mirror.lost(path))
         self.assertEqual(path.read_text(encoding='utf-8'), 'the text of the model\n')
+
+    def test_a_lost_copy_of_the_epic_that_the_owner_saw_comes_back(self):
+        flow = self.new_flow()
+        path = self.state / 'flows' / flow / epicexplain.SEEN
+        common.atomic_write(path, '# The first revision\n')
+        self.assertIn(self.fence, path.resolve().parents)  # the test's own folder
+        path.unlink()
+        self.assertEqual(epicexplain.seen_text(flow), '# The first revision\n')
+
+    def test_the_numbered_texts_of_the_plans_and_the_drafts_are_mirrored(self):
+        folder = common.flow_dir('flow-20261231-080000-abcd')
+        for name, wanted in (('plan-explain-2.md', True), ('plan-round-12.md', True),
+                             ('draft-explain-3.md', True), ('draft-explain-.md', False),
+                             ('blocked-1.md', True), ('blocked-x.md', False),
+                             ('draft-explain-3.md.lock', False)):
+            with self.subTest(name):
+                self.assertEqual(bool(mirror._locate(folder / name)), wanted)
 
     def test_a_bad_mirrored_record_stops_no_later_session(self):
         flow = self.new_flow()
