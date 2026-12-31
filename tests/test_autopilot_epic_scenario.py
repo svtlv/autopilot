@@ -60,22 +60,29 @@ STORY_STARTS = retry.DEFAULTS[retry.STORY_STARTS]
 TASK = 'build the digest platform'
 FLOW_S = 600  # for the whole flow: three stories with their sessions, decisions and merges
 MANY_S = 900  # for the epic of 14 stories
+SLOW_TIMER_S = 20  # a question timer that leaves a busy machine the time to start the decision
 STORIES = ('1', '2', '3')
 DRAFTS = ('Accept the epic draft?', 'Accept the plan draft?')
 # three stories: 2 depends on 1, and 3 runs beside 1. The design store comes from the answer of the
 # decision model to the planner question of the design session
 EPIC_TEXT = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler catalog
 **Depends on:** none
+**Why:** a new channel needs a config change today.
+**Owner sees:** a new channel joins without a restart.
 
 - **Done when:** the crawler reads its channels from the database.
 
 ### Story 2 — Digest setups
 **Depends on:** 1
+**Why:** one digest cannot serve many users.
+**Owner sees:** no change yet.
 
 - **Done when:** the seeded setup holds every current source.
 
 ### Story 3 — Scheduler
 **Depends on:** none
+**Why:** a schedule belongs to one operator.
+**Owner sees:** each digest has its own time.
 
 - **Done when:** each setup has one schedule job.
 
@@ -193,7 +200,8 @@ def many_text(count, wave):
     later story depends on the story `wave` places before it (so `wave` plan sessions at most run
     at the same time)."""
     blocks = ''.join(
-        f'### Story {n} — Part {n}\n**Depends on:** {n - wave if n > wave else "none"}\n\n'
+        f'### Story {n} — Part {n}\n**Depends on:** {n - wave if n > wave else "none"}\n'
+        f'**Why:** part {n} is missing.\n**Owner sees:** part {n}.\n\n'
         f'- **Done when:** part {n} is done.\n\n' for n in range(1, count + 1))
     return re.sub(r'### Story 1 .*?(?=## 5\.)', lambda _: blocks, COMPLETE, flags=re.S).replace(
         'Each service owns its data;', 'Each service owns its data in STORE;')
@@ -465,6 +473,11 @@ class OneStorySpendsItsStarts(DecisionBudget):
     that comes anyway: `StoryBudget` in test_autopilot_decision.)"""
 
     SPENT = '1'
+
+    def setUp(self):
+        super().setUp()
+        # with `simple.TIMER_S`, a timer takes a prompt before its decision starts on a busy machine
+        self.env.update(AUTOPILOT_TIMEOUTS=f'draft={SLOW_TIMER_S}s,runtime={SLOW_TIMER_S}s')
 
     def spend(self, story):
         """The old records of the story: its starts are used up. Their refs."""

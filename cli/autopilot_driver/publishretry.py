@@ -36,8 +36,8 @@ Rules:
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductprompt`,
 `conductpush`, `conductrec`, `epicstory`, `flows`, `prhost`, `retry` and `simplestory`.
-`conductend`, `conductsimple`, `simpleend`, `conductepic`, `conductepicask`, `epicdirty`, `finalpr` and
-`flowend` import it. It imports none of them.
+`conductend`, `conductsimple`, `simpleend`, `conductepic`, `conductepicask`, `conductepicend`,
+`epicdirty`, `finalpr` and `flowend` import it. It imports none of them.
 """
 from typing import NamedTuple, Optional
 

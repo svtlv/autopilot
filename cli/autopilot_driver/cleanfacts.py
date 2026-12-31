@@ -26,7 +26,7 @@ Rules:
 - The branches that another flow took over are in the report of that flow.
 
 Layer: it imports `backlog`, `cleanwatch`, `creation`, `endpass`, `flowclean`, `flowreopen`, `flows`,
-`guard`, `removal`, `retry` and `side`. `reportfacts` and `termreport` import it.
+`guard`, `removal`, `retry` and `side`. `reportfacts`, `reportwork`, `termhead` and `termtext` import it.
 """
 from pathlib import Path
 from shlex import quote
@@ -217,6 +217,11 @@ def rows(info):
              DELIVERABLE if piece.code == DELIVERABLE else KEPT,
              'left': list(piece.left), 'reason': reason(info, piece)}
             for piece in pieces(info, tasks)]
+
+
+def saw_closed(info):
+    """True when the last clean-up found the final request closed with no merge."""
+    return any(piece.code == flowclean.CLOSED for piece in pieces(info, side.tasks_of(info['flow'])))
 
 
 # the problems --------------------------------------------------------------------------------

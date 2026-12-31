@@ -355,6 +355,25 @@ FAKE = textwrap.dedent('''\
                 break
             time.sleep(0.1)
         out('--- review 2 ---'); sys.exit(0)
+    if mode == 'review-limit':
+        # the runner waits on a limit of its reviewer itself, and its reset is far away
+        import signal, time
+        if '--external-review-tool=none' in args:
+            out('ARGS-NONE'); sys.exit(0)
+        broke = []
+        if hasattr(signal, 'SIGQUIT'):
+            signal.signal(signal.SIGQUIT, lambda *a: broke.append(1))
+        out('--- codex iteration 1 ---')
+        out("agrouter: You've hit your limit; weekly subscription quota exhausted; "
+            'resets at 2099-01-01T00:00:00Z')
+        out('rate limit detected: "usage limit reached" in codex output, '
+            'waiting 15m0s before retry...')
+        for _ in range(300):
+            if broke:
+                out('[26-01-01 10:00:00] manual break requested, external review terminated early')
+                out('--- review 2 ---'); sys.exit(0)
+            time.sleep(0.1)
+        sys.exit(1)
     if mode == 'codex-down':
         if '--external-review-tool=none' in sys.argv:
             out('ARGS-NONE'); sys.exit(0)
@@ -554,6 +573,16 @@ class AutopilotDriver(unittest.TestCase):
         plan.write_text('### Task 1: a\n- [ ] a\n')
         env = dict(self.env, FAKE_MODE=mode)
         return self.drive('run', '--plan', 'p.md', env=env), env
+
+    def test_a_late_limit_of_the_reviewer_breaks_the_review_of_a_live_runner(self):
+        self.env['AUTOPILOT_PROGRESS_S'] = '0.2'
+        start, _env = self.start_run('review-limit')
+        rep = self.until(start['session'], 'done')
+        state = self.state(start['session'])
+        self.assertIn('past usage_wait', state['no_review'])
+        self.assertEqual((state['limit'], state['restarts']), (None, []))
+        self.assertIn('ARGS-NONE' if os.name == 'nt' else 'manual break requested',
+                      Path(rep['log']).read_text(encoding='utf-8'))
 
     def state(self, sid):
         path = Path(self.env['AUTOPILOT_STATE_DIR']) / 'sessions' / sid / 'state.json'
@@ -981,6 +1010,12 @@ class PostedUpdates(unittest.TestCase):
             '````text', self.CODEX_1, self.CLAUDE_1, '   Plan: x', 'a `b` ```c```', '````'])
         self.assertEqual(lines[-1], 'seq 7')  # the other lines stay outside the block
         self.assertNotIn(updateblock.OPEN_MARK, watch.next_text(dict(out, updates=[]), self.sdir))
+        self.assertIn('add 1 to 3 short plain sentences', updateblock.OPEN_MARK)
+        with unittest.mock.patch.object(watch, 'load_flow', return_value={'flow': 'f1'}) as flow:
+            text = watch.next_text(dict(out, flow='f1'), self.sdir)  # a session of a flow
+        flow.assert_called_with('f1')
+        self.assertIn(updateblock.FLOW_MARK, text)
+        self.assertNotIn(updateblock.OPEN_MARK, text)
 
     def test_next_of_a_queue_prompt_has_no_relay_line(self):
         out = {'session': 's1', 'kind': 'plan', 'status': 'waiting', 'seq': 3, 'flow': 'f1',
@@ -1524,10 +1559,10 @@ class SupervisorUnits(unittest.TestCase):
             sup.scan_line('exhausted; routing provider was not called; child CLI was')
             sup.scan_line('not started')
             sup.scan_line("agrouter: You've hit your limit; five-hour subscription")
-            sup.scan_line('quota exhausted; resets at 2026-11-26T15:30:00Z')
+            sup.scan_line('quota exhausted; resets at 2099-11-26T15:30:00Z')
             sup.scan_line('rate limit detected: "You\'ve hit your limit" in claude output, '
                           'waiting 15m0s before retry...')
-        self.assertEqual(sup.state['limit']['resets'], '2026-11-26T15:30:00Z')
+        self.assertEqual(sup.state['limit']['resets'], '2099-11-26T15:30:00Z')
         sup.scan_line('agrouter: selection:')
         sup.scan_line('{"cli":"claude","model":"claude-sonnet-5-5","effort":"high","effective":'
                       '{"model":{"value":"claude-sonnet-5-5","source":"router"},'

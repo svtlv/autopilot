@@ -17,6 +17,9 @@ The helpers below give such a path one answer for a story of `steps` and for the
                    the commit that the checks must belong to (`published_sha`: the head of the
                    branch), and no `conflicts` (the host and the worktree hold the conflict)
     pushed_head    the commit of `epic/<slug>` on the remote
+    ahead          has a branch on the remote a commit that `epic/<slug>` does not have?
+    new_push       has the user pushed a commit to `epic/<slug>`?
+    push_ends_conflict  has such a push the solution of the conflict with the base?
     pr_of          the final pull request, or None
     subject        the subject of a decision of the event: `ci-failed` has the story and the request,
                    `merge-conflict` the story
@@ -88,6 +91,57 @@ def pushed_head(info):
     if not (wt and epic.get('branch') and epic.get('remote') and Path(wt).is_dir()):
         return None
     return remotes.remote_sha(wt, epic['remote'], epic['branch'])
+
+
+def ahead(info, name):
+    """True when the branch `name` on the remote (the base, or the epic branch) has a commit that the
+    local `epic/<slug>` does not have. False too for no such branch on the remote. None when the
+    remote gives no answer, or the epic has no worktree. It fetches only a new commit."""
+    epic, wt = (info or {}).get('epic') or {}, worktree_of(info)
+    branch, remote = epic.get('branch'), epic.get('remote')
+    if not (wt and branch and remote and name and Path(wt).is_dir()):
+        return None
+    tip = remotes.remote_sha(wt, remote, name)
+    if not tip:
+        return None if tip is None else False
+
+    def has():
+        code = git(info, 'merge-base', '--is-ancestor', tip, f'refs/heads/{branch}')[0]
+        return code == 0 if code in (0, 1) else None  # another code: the commit is not here
+
+    found = has()
+    if found is None:
+        found = has() if remotes.fetch_pushed(wt, remote, name)[0] == 0 else None
+    return None if found is None else not found
+
+
+def new_push(info, known):
+    """True when the user pushed to `epic/<slug>`: from a clone (`ahead`), or from the epic worktree
+    (the remote has the local head, and it is not in known: the commits of the driver and of its
+    models). known None: nobody knows them, so only a push from a clone counts."""
+    if ahead(info, ((info or {}).get('epic') or {}).get('branch')):
+        return True
+    head = head_of(info)
+    return bool(head) and known is not None and head not in known and head == pushed_head(info)
+
+
+def push_ends_conflict(info, known):
+    """True when a push of the user to `epic/<slug>` ended the conflict with the base. From a clone:
+    the pushed commit has the local head and the base of the remote. From the epic worktree: the fix
+    is complete (`fixed`), and the head is not in known (see `new_push`). A failed read and each other
+    push give False. It fetches both branches."""
+    epic, local, there = (info or {}).get('epic') or {}, head_of(info), pushed_head(info)
+    if not (local and there):
+        return False
+    if there == local:
+        return known is not None and local not in known and fixed(info)[0]
+    wt, remote = worktree_of(info), epic['remote']
+    base = (info or {}).get('base_branch') or epic.get('base')
+    tip = remotes.remote_sha(wt, remote, base) if base else None
+    if not tip or any(remotes.fetch_pushed(wt, remote, name)[0] != 0
+                      for name in (base, epic['branch'])):
+        return False
+    return all(git(info, 'merge-base', '--is-ancestor', sha, there)[0] == 0 for sha in (local, tip))
 
 
 def step_of(info):

@@ -19,6 +19,7 @@ from ..answers import prompt_key
 from ..common import flow_dir, log_decision, read_json, read_jsonl
 from ..flows import flow_questions, HELD_STATES, load_flow
 from ..guard import owner_stopped, WATCHDOG
+from ..limits import usage_since
 from ..sessions import ENDED, session_lost
 from .pause import PAUSE
 
@@ -26,7 +27,7 @@ from .pause import PAUSE
 RESTORED_KEYS = ('restarts', 'attempt', 'skip_external', 'stop_after', 'review_rounds',
                  'review_revised', 'review_reviewer', 'task_log', 'steps', 'limit',
                  'router_warned', 'login', 'network', 'lost', 'lost_at', 'epic_file',
-                 'repo_draft')
+                 'repo_draft', 'no_review', 'external_over')
 # what a new start in the folder of an ended session must not keep
 ENDED_KEYS = ('stop_after', 'stopped_after', 'limit', 'restored_prompt', 'router_warned',
               'login', 'network', 'lost', 'lost_at', 'paused', 'held_prompt')
@@ -86,6 +87,10 @@ class RestoreMixin:
         for key in RESTORED_KEYS:
             if prior.get(key) is not None:
                 self.state[key] = prior[key]
+        limit = self.state.get('limit') or {}
+        if limit.pop('reset_open', False):  # nothing took it: it can be a quote of the agent
+            limit.pop('resets_at', None)
+            limit.pop('resets', None)
         self.drop_old_stop(session)
         if prior.get('of_pause'):
             self.restored_reason = 'its run was paused'
@@ -119,11 +124,9 @@ class RestoreMixin:
         before `lost` kept the times only in the records of its waits."""
         lost = {key: prior[key]['since'] for key in ('login', 'network') if prior.get(key)}
         lost.update(prior.get('lost') or {})
-        limit = prior.get('limit') or {}
-        # its limit episode can stay open while the work goes on: only one that it waited on counts
-        if 'lost' not in prior and 'lost_at' not in prior \
-                and (limit.get('next_retry_at') or 0) > (prior.get('updated') or 0):
-            lost['usage'] = limit['since']
+        since = usage_since(prior)
+        if since is not None:
+            lost['usage'] = since
         for kind, key in (('usage', 'limit'), ('login', 'login')):
             # with no record of the wait, the loss can be of each tool
             if kind in lost and self.other_account(session, prior.get(key) or {'tool': None}):

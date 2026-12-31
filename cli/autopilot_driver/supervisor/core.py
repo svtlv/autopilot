@@ -30,6 +30,17 @@ from .prompts import describe_prompt
 from .restore import RestoreMixin
 
 
+def snapshot(value):
+    """A copy of value for a JSON write. The output reader and the main loop both change the state,
+    most changes with no lock. `dict(value)` is one step beside them; `json.dumps` of the live
+    dictionary is not."""
+    if isinstance(value, dict):
+        return {key: snapshot(item) for key, item in dict(value).items()}
+    if isinstance(value, list):
+        return [snapshot(item) for item in value[:]]
+    return value
+
+
 class SupervisorCore(RestoreMixin, LaunchMixin):
     """State and events, the runner process and the run loop."""
 
@@ -124,7 +135,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
     def save(self):
         with self.state_lock:
             self.state['updated'] = now()
-            write_json(self.sdir / 'state.json', self.state)
+            write_json(self.sdir / 'state.json', snapshot(self.state))
 
     def replay_events(self):
         """Put back the events that a kill left only in events.jsonl (logged, state not saved):
@@ -377,8 +388,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                          text='did not start the runner', reason=problem)
             self.event('stopped', reason=problem)
             return
-        if decidelaunch.is_decide(self.meta):
-            return self.run_decide()  # one attempt of a decision model (supervisor/decision.py)
+        if decidelaunch.is_model(self.meta):
+            return self.run_model()  # one attempt of one model (supervisor/decision.py)
         self.report_restored()
         if not self.wait_restored_limit() or not self.wait_restored_login() \
                 or not self.wait_restored_network():
@@ -449,6 +460,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
             if self.state.get('phase') == 'external review' and codex_down \
                     and not self.state.get('skip_external') and self.meta.get('executor') != 'codex':
                 self.state['skip_external'] = True
+                self.state.setdefault('no_review', 'codex failed during the external review')
                 log_decision(self.sdir, kind='recovery', by='autopilot',
                              text='codex failed during the external review: restarted without it',
                              reason=err)
@@ -550,7 +562,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                 return False
             if self.switching:
                 return False
-            if now() >= end:
+            if now() >= end or (self.limit_sleep and self.skip_in_wait()):
                 return True
             self.check_wake()
             time.sleep(0.5)

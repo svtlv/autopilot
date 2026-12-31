@@ -20,10 +20,10 @@ mark: the next `flow resume` does what is left, and a conductor that starts drop
 
 The sessions of step 6 (`halt_sessions` gives them):
 - A session goes on when it is in the mark, is `stopped` or lost, is the newest one of its resume
-  chain or has an open resume journal, has no owner stop mark, is no decision model, its story is not
-  done, failed or blocked, and no batch of change requests owns its story (the batch resumes it).
-  One run of a batch goes on here: a pause stopped it at a wait, so its task is not complete. The
-  batch then sends its stop after the task to the new session.
+  chain or has an open resume journal, has no owner stop mark, is no decision model and no report
+  model, its story is not done, failed or blocked, and no batch of change requests owns its story
+  (the batch resumes it). One run of a batch goes on here: a pause stopped it at a wait, so its task
+  is not complete. The batch then sends its stop after the task to the new session.
 - Before it: the folder of the session is a worktree of the flow repository and it is on the branch
   that the flow records for it (story, epic or run), else on the branch of its guard record. A removed
   worktree of the flow is made again from its branch (`steps.revive_worktree`).
@@ -301,7 +301,7 @@ def revive_epic(flow):
 
 def continues(flow, info, session, sdir, meta):
     """True when `finish` resumes the session of the mark (the rules at the top)."""
-    if not meta or decidelaunch.is_decide(meta) or guard.owner_stopped(sdir):
+    if not meta or decidelaunch.is_model(meta) or guard.owner_stopped(sdir):
         return False
     st = common.read_json(sdir / 'state.json', {}) or {}
     if st.get('status') != 'stopped' and not sessions.session_lost(st):

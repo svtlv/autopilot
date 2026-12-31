@@ -36,6 +36,70 @@ The finder searches the `PATH` folders, then `~/.local/bin` and `%LOCALAPPDATA%\
 It never runs a file of the repository. A CLI above the range needs a newer plugin: update the
 plugin, not the CLI.
 
+## Updates of Autopilot and Its Plugin
+
+The setup gate offers these updates ("An Update" in
+`../../autopilot/references/preflight.md`). Show each command and get a yes.
+Upgrade the CLI before the plugin.
+
+The CLI step follows `via` of the `autopilot` entry in `updates`:
+
+| `via` | CLI step |
+|---|---|
+| `brew` | Check the version of the cask, then upgrade (below). |
+| `script` | Run the installer of the system again, pinned to the accepted version (below). |
+| null (unknown) | Ask the user how they installed it, then follow the "Autopilot CLI" table above. |
+
+A newer release can come out after the offer. So give each install script the
+accepted `latest` of the entry as `AUTOPILOT_VERSION`, also for a null `via`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install.sh | AUTOPILOT_VERSION=<latest> sh
+```
+
+```powershell
+$oldPin = $env:AUTOPILOT_VERSION
+try { $env:AUTOPILOT_VERSION='<latest>'; irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex }
+finally { $env:AUTOPILOT_VERSION = $oldPin }
+```
+
+Homebrew cannot pin a version, and the cask can hold a newer release than the
+accepted one. So read the version of the cask before the upgrade, also for a null
+`via`:
+
+```sh
+brew update && brew info --cask autopilot
+```
+
+When the cask has the major number of `latest`, upgrade with no second update of
+the tap:
+
+```sh
+HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --cask autopilot
+```
+
+When the major number differs, do not upgrade yet: the loaded plugin can refuse
+that CLI. Run the check again with `--latest` and the same plugin options. Then
+follow "A New Major Version" in `../../autopilot/references/preflight.md`: the
+user approves the CLI and the plugin upgrade together, or the CLI stays.
+
+The plugin commands name the marketplace of the installed plugin
+(`find_cli.py plugin`; the `commands` of the `plugin` entry). Run both commands
+of one cell, in their order:
+
+| Host | Marketplace `svtlv-autopilot` | Marketplace `svtlv-cc-stuff` |
+|---|---|---|
+| Claude Code | `claude plugin marketplace update svtlv-autopilot` then `claude plugin update autopilot@svtlv-autopilot` | `claude plugin marketplace update svtlv-cc-stuff` then `claude plugin update autopilot@svtlv-cc-stuff` |
+| Codex | `codex plugin marketplace upgrade svtlv-autopilot` then `codex plugin add autopilot@svtlv-autopilot` | `codex plugin marketplace upgrade svtlv-cc-stuff` then `codex plugin add autopilot@svtlv-cc-stuff` |
+
+With no detected marketplace, find it with `claude plugin list` or
+`codex plugin list`. A plugin that runs from a checkout has no marketplace:
+update the checkout. Another host uses its own plugin command.
+
+After each upgrade, check the version with `AP --version`, `claude plugin list`
+or `codex plugin list`. When it did not change, say so. A new session loads an
+updated plugin.
+
 ## Choosing the Method
 
 | `via` of the copy first on `PATH` | Action |

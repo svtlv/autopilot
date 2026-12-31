@@ -46,15 +46,17 @@ DRAFT = 'Accept the plan draft?'
 IDS = ((re.compile(r'flow-\d{8}-\d{6}-[0-9a-f]{4}'), '<flow>'),
        (re.compile(r'\d{8}-\d{6}-[a-z]+-[0-9a-f]{4}'), '<session>'),
        (re.compile(r'(?<=[/.][dq])\d+'), '<N>'),
-       (re.compile(r'(?<=plan-explain-)\d+'), '<N>'))
+       (re.compile(r'(?:(?<=plan-explain-)|(?<=plan-round-)|(?<=draft-explain-))\d+'), '<N>'))
 DATA_KEYS = ('handled', 'baseline', 'versions')  # their keys are data: `*` stands for each one
 
 FLOW, SESSION = 'flows/<flow>/', 'sessions/<session>/'
-# Each file name and each key of the first two tables is in the source of 2.2.1 too. The fixture has
-# none, because its flows never came to this point.
+# Each file name (but `plan-round` and `draft-explain`) and each key of the first two tables is in the
+# source of 2.2.1 too. The fixture has none, because its flows never came to this point.
 NEW_FILES = {
     FLOW + 'watcher.json': 'the lease of `flow next` (driver.md)',
     FLOW + 'retry.json': 'the tries of a decision in the retry rule (driver.md)',
+    FLOW + 'plan-round-<N>.md': 'the plan of each round: the next one names its changes (driver.md)',
+    FLOW + 'draft-explain-<N>.md': 'the explanation of the draft of a question (driver.md)',
     FLOW + 'decisions/d<N>/starts.json': 'the counted starts of a decision (driver.md)',
     FLOW + 'seen.json': 'the cursor of `flow next` (driver.md)',
     FLOW + 'to-post.json': 'the update lines of `flow next` for the Stop hook (driver.md)',
@@ -95,6 +97,8 @@ NEW_KEYS = {
         '.result': 'complete or incomplete, at the end of a flow (`flowdone.close`)',
         '.unrecorded': 'the work with no creation record: the clean-up keeps it (driver.md)',
         '.cleanup': 'the record of the look for a later merge (`cleanwatch`)',
+        '.report_git': 'the commit count for the final report (`reportgit`)',
+        '.report_line': 'the line about the final report, at each end (`reportline`)',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
                                   'worker (`flows.claim`)'},
     FLOW + 'questions/q<N>.json': {
@@ -102,6 +106,8 @@ NEW_KEYS = {
         '.stale_reason': 'the resumed session asked another question',
         '.kept_answer': 'its time ended while its session was lost',
         '.delivered': 'the answer went to its session',
+        '.explain': 'the file of the question, its revision and its explanation (`qsource`)',
+        '.context': 'what happened, why now and the effect of each answer (`qcontext`)',
         '.no_end': 'a question with `never` from its start: more time gives it no end'},
     SESSION + 'session.json': {
         '.restore_from .restart_by': 'the session resumes another one',

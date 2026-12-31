@@ -8,7 +8,7 @@ changes/<id>/ folders with the plans before a change request; the merges/<id>/ f
 saved work of an open merge, with one more level: merges/<id>/files/).
 Importing this module puts its functions into the hooks of common (on_written, on_appended,
 on_removed, on_missing, on_lost,
-on_sessions). A mirror problem never fails the state write or read that
+on_listed, on_sessions). A mirror problem never fails the state write or read that
 led to it.
 
 A log line is appended to the mirror log, never copied over it, so a log that starts again after
@@ -35,8 +35,8 @@ FENCE = 'AUTOPILOT_MIRROR_FENCE'
 MIRRORED = {
     'flows': ('flow.json', ('flow.json', 'decisions.jsonl', 'backlog.json', 'seen.json',
                             'accepted-design.md', 'wake.json', 'conductor.json',
-                            'changes.jsonl', 'epic-explain.md', 'pr-body.md', 'side.json',
-                            'retry.json'),
+                            'changes.jsonl', 'epic-explain.md', 'epic-seen.md', 'pr-body.md',
+                            'side.json', 'retry.json', 'explanation.md'),
               ('questions', 'ops', 'backlog')),
     'sessions': ('session.json', ('session.json', 'state.json', 'decisions.jsonl', 'guard.json',
                                   'switch.json', 'chat-account.json', 'draft.md',
@@ -46,13 +46,15 @@ MIRRORED = {
 # changes/<id>/<story>.md), and plain folders of plain files one level deeper
 # (decisions/<id>/out/result.json, merges/<id>/files/<hash>-app.py.staged)
 NESTED = {'flows': ('decisions', 'changes', 'merges')}
-# kind: the mirrored files with a number in the name: the plan explanation of each round
-NUMBERED = {'flows': re.compile(r'plan-explain-[0-9]+\.md')}
+# kind: the mirrored files with a number in the name: the plan of each round and its explanation,
+# and the explanation of each draft
+NUMBERED = {'flows': re.compile(r'(?:plan-explain|plan-round|draft-explain|blocked)-[0-9]+\.md')}
 DAMAGED_SUFFIX = '.damaged'  # the damaged record that a restore keeps: decision.json.damaged
 
 _mirrors = {}  # state folder of a flow or session: its mirror folder
 _checkouts = {}  # current folder: the common Git folder of its repository
-_busy = threading.local()  # set while a restore writes: it is no news for the mirror
+# on: set while a restore writes (it is no news for the mirror); path: the file that `lost` restores
+_busy = threading.local()
 
 
 def _root():
@@ -254,24 +256,28 @@ def _source(kind, folder):
     return target if target and (target / MIRRORED[kind][0]).is_file() else None
 
 
+def _put_back(src, dest):
+    """Copy one lost file back; True when it wrote it. A log also comes back when it is shorter
+    than its mirror, under its append lock, so a new line is never written over. The caller holds
+    restore.lock."""
+    log = dest.name.endswith('.jsonl')
+    if log:
+        common.make_dirs(dest.parent)
+    with common.file_lock(dest.with_name(dest.name + '.lock')) if log \
+            else contextlib.nullcontext():
+        if dest.exists() and (not log or dest.stat().st_size >= src.stat().st_size):
+            return False
+        common.atomic_write(dest, src.read_bytes())
+    return True
+
+
 def _restore_files(kind, source, folder):
     """Copy the lost files of one folder back; returns how many."""
     count = 0
     _busy.on = True
     try:
         for rel in _records(kind, source):
-            src, dest = source / rel, folder / rel
-            if rel.endswith('.jsonl'):
-                common.make_dirs(dest.parent)
-                with common.file_lock(dest.with_name(dest.name + '.lock')):
-                    if dest.is_file() and dest.stat().st_size >= src.stat().st_size:
-                        continue
-                    common.atomic_write(dest, src.read_bytes())
-            elif dest.exists():
-                continue
-            else:
-                common.atomic_write(dest, src.read_bytes())
-            count += 1
+            count += _put_back(source / rel, folder / rel)
     finally:
         _busy.on = False
     _mirrors[str(folder)] = source
@@ -282,7 +288,7 @@ def _sessions_of(source, flow):
     """The mirrored sessions of the flow, in the mirror that holds source."""
     root = source.parents[1] / 'sessions'
     return [d for d in (sorted(root.iterdir()) if root.is_dir() else [])
-            if (common.read_json(d / 'session.json', {}) or {}).get('flow') == flow]
+            if common.read_dict(d / 'session.json').get('flow') == flow]
 
 
 def restore(kind, folder):
@@ -341,29 +347,68 @@ def missing(folder):
 
 def lost(path):
     """Restore one lost mirrored file of a flow or session folder that has its identity file
-    (`restore` does nothing for such a folder); True when the file is there now."""
+    (`restore` does nothing for such a folder); True when the file is there now.
+
+    `log_decision` calls this for a lost log, also for the note of the restore. So the note comes
+    after restore.lock is free (it is not reentrant), and a call for the file that this thread
+    restores now does nothing. The note of another file can restore a lost log first."""
     with contextlib.suppress(Exception):  # no restore: the caller reads no file
         path = Path(os.path.abspath(path))
-        found = _locate(path)
-        if found is None:
+        outer = getattr(_busy, 'path', None)
+        if getattr(_busy, 'on', False) or path == outer:
             return False
-        kind, folder, rel = found
-        source = _source(kind, folder)
-        if source is None or not (source / rel).is_file():
-            return False
-        with common.file_lock(source.parents[1] / 'restore.lock'):
-            if path.exists():  # another process restored it meanwhile
-                return True
-            _busy.on = True
-            try:
-                common.atomic_write(path, (source / rel).read_bytes())
-            finally:
-                _busy.on = False
-        common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
-                            text=f'restored {rel} from the state mirror',
-                            reason=f'{rel} was missing in the state folder')
-        return True
+        _busy.path = path
+        try:
+            return _restore_lost(path)
+        finally:
+            _busy.path = outer
     return False
+
+
+def _restore_lost(path):
+    found = _locate(path)
+    if found is None:
+        return False
+    kind, folder, rel = found
+    source = _source(kind, folder)
+    if source is None or not (source / rel).is_file():
+        return False
+    with common.file_lock(source.parents[1] / 'restore.lock'):
+        _busy.on = True
+        try:
+            if not _put_back(source / rel, path):  # another process or a new line came first
+                return True
+        finally:
+            _busy.on = False
+    common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
+                        text=f'restored {rel} from the state mirror',
+                        reason=f'{rel} was missing in the state folder')
+    return True
+
+
+def listed(folder):
+    """Restore each lost file of one mirrored subfolder of a flow or session folder, such as
+    questions/: its reader takes the files that are there, so it does not ask for a lost one."""
+    if getattr(_busy, 'on', False):
+        return
+    with contextlib.suppress(Exception):  # no restore: the caller reads what is there
+        folder = Path(os.path.abspath(folder))
+        kind, parent = folder.parent.parent.name, folder.parent
+        if kind not in MIRRORED or folder.name not in MIRRORED[kind][2] \
+                or parent.parent != _root() / kind:
+            return
+        source = _source(kind, parent)
+        if source is None or not (source / folder.name).is_dir():
+            return
+        gone = [p for p in sorted((source / folder.name).iterdir())
+                if _plain(p.name) and not (folder / p.name).exists()]
+        if not gone:
+            return
+        log = parent / 'decisions.jsonl'
+        if not log.is_file():  # first: a new short log would hide the rules of the mirror
+            lost(log)
+        for src in gone:
+            lost(folder / src.name)
 
 
 def _record_copy(path, flow, did):
@@ -444,10 +489,32 @@ def sessions(flow):
         for src in sorted(root.iterdir()) if root and root.is_dir() else ():
             folder = _root() / 'sessions' / src.name
             if (folder / 'session.json').exists() or \
-                    (common.read_json(src / 'session.json', {}) or {}).get('flow') != flow:
+                    common.read_dict(src / 'session.json').get('flow') != flow:
                 continue
             _mirrors[str(folder)] = src  # known: no need for the current repository
             restore('sessions', folder)
+
+
+def restore_lost(flow):
+    """Bring back from the mirror what the flow lost in parts: `load_flow` brings back a whole flow
+    folder only. A lost session must be back before a reader takes the sessions of the flow, else an
+    older session of a resume chain shows."""
+    # the flow log first: each later restore writes a line into it, and a new short log would hide
+    # the rules and the decisions of the mirror
+    _bring_back(common.flow_dir(flow), 'decisions.jsonl', 'conductor.json', 'side.json')
+    common.on_sessions(flow)
+
+
+def restore_session(folder):
+    """Bring back the lost log and state of a session folder. The log first, as in `restore_lost`: a
+    log with a line stays."""
+    _bring_back(folder, 'decisions.jsonl', 'state.json')
+
+
+def _bring_back(folder, *names):
+    for name in names:
+        if not (folder / name).is_file():
+            common.on_lost(folder / name)
 
 
 common.on_written = written
@@ -455,4 +522,5 @@ common.on_appended = appended
 common.on_removed = removed
 common.on_missing = missing
 common.on_lost = lost
+common.on_listed = listed
 common.on_sessions = sessions

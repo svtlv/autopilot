@@ -116,7 +116,9 @@ run starts ─▶ code review = codex but Codex not usable? ─yes─▶ add --e
 tasks ─▶ claude review ─▶ codex iteration (external review) ─▶ review 2 ─▶ done
                                │
                                ├─ user: "skip it" ─▶ skip-review ─▶ SIGQUIT ─▶ review ends, run goes on
-                               └─ Codex fails (missing, logged out) ─▶ restart without it, log why
+                               ├─ Codex fails (missing, logged out) ─▶ restart without it, log why
+                               └─ Codex usage limit ─▶ late, or `rule: skip-review`? ─▶ review ends
+                                                        else the run waits for the reset
 ```
 **Note:** the runner treats SIGQUIT as "end the external review loop" only
 while that loop runs; during tasks it pauses instead. That is why
@@ -128,13 +130,14 @@ finished tasks are kept either way.
 |---|---|---|
 | Codex not installed, too old, logged out, disabled for routing, or its review sandbox fails | `run` adds `--external-review-tool=none` and logs the reason | driver, automatically |
 | Codex fails during the review | The run restarts with the review skipped (`restart`, category `review-skipped`) | driver, automatically |
-| Codex hits a rate limit during the review | The run waits up to `usage_wait` (24 h by default) and goes on at the reset. A reset after that end fails the run at once: see "Long Limits" in `limits.md`; skipping is one option | driver; after a failure the conductor (`rule: skip-review` skips the review), or with no flow the agent, with the `limit` response time |
+| Codex hits a usage limit during the review of a run (CLI 1.4.0) | The run goes on with no external review when the reset comes after the end of `usage_wait` (24 h by default), or at once with `rule: skip-review`. Else it waits and does the review: see "Long Limits" in `limits.md` | driver, automatically |
+| The same with a CLI older than 1.4.0 | The run waits up to `usage_wait`. A reset after that end fails the run; skipping is one option | driver; after a failure the conductor (`rule: skip-review` skips the review), or with no flow the agent, with the `limit` response time |
 | User: "skip the external review" before the run | Start with `-- --external-review-tool=none` | agent |
 | User asks the same during the run | `AP skip-review <session>`: now if the review runs, else when it starts (`review-skip-queued` event) | agent |
 | For good | Reconfigure: `external_review_tool = none` (setup, property 6) | setup |
 
-Tell the user every skip in one line and include it in the final report:
-a run without the external review has had one check fewer.
+Tell the user every skip in one line: a run without the external review has
+had one check fewer. The final report of a flow names each such run (CLI 1.4.0).
 
 ## Code Review Rounds Keep Their Session
 

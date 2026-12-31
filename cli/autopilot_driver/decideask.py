@@ -48,7 +48,7 @@ from pathlib import Path
 
 from . import (
     conductrec, decidebudget, decidecheck, decidejob, decidelaunch, decidestore, decidetries,
-    epicstory, flows, questions, simplestory)
+    epicstory, flows, qcontext, questions, simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
@@ -224,21 +224,21 @@ def add_lost(rec, session=None):
         return qid
     qid = put(rec, text, 'the flow decision log has the reason' + (
         f'. An old model of it still runs. To end it, run AP stop {session}' if session else ''),
-              option(rec))
+              option(rec), lost=True)
     if qid:
         log_asked(rec, qid, 'the recovery of its record gave no result')
     return qid
 
 
-def put(rec, text, reason, number):
+def put(rec, text, reason, number, lost=False):
     """Add one driver question of the decision to the queue; its qid, or None for an error. number: its
     recommended option (`option`). Only a question that recommends the stop answer takes no free
-    text."""
+    text. lost: rec is what the pointer keeps of a lost decision."""
     reason = reason if number else decidebudget.no_option(reason)
     try:
         return questions.add(rec['flow'], DRIVER, text, reason, QUESTION_KEY, options=OPTIONS,
-                             kind='choice' if number == STOP else 'question',
-                             recommend=number)['qid']
+                             kind='choice' if number == STOP else 'question', recommend=number,
+                             context=qcontext.of_decision(rec, OPTIONS, number, lost))['qid']
     except (questions.QuestionError, flows.FlowError) as exc:
         decidestore.log(rec, kind='note', by='autopilot',
                         text=f"no driver question for decision {rec['ref']}",
@@ -316,7 +316,8 @@ def reask_lost(flow, did, data):
     if not qid:
         if used(rec):
             return None
-        qid = put(rec, lost_text(rec), 'the flow decision log has the reason', option(rec))
+        qid = put(rec, lost_text(rec), 'the flow decision log has the reason', option(rec),
+                  lost=True)
         if not qid:
             return None
         log_asked(rec, qid, 'the flow is resumed')
@@ -376,7 +377,7 @@ def reask_model(rec, old):
             qid = questions.add(
                 flow, sender, q['question'], q['reason'], q['decision'],
                 options=q.get('options') or None, kind=q['kind'], recommend=number,
-                recommend_text=text,
+                recommend_text=text, context=q.get('context'),
                 details_file=details if details and Path(details).is_file() else None)['qid']
         except (questions.QuestionError, flows.FlowError) as exc:
             decidestore.log(rec, kind='note', by='autopilot', reason=type(exc).__name__,

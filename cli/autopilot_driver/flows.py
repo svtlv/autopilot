@@ -79,8 +79,8 @@ def require_flow(flow):
 
 
 @contextlib.contextmanager
-def edit_flow(flow):
-    """flow.json of an existing flow for a change under the flow lock.
+def edit_flow(flow, wait=None):
+    """flow.json of an existing flow for a change under the flow lock. wait: as in file_lock.
 
     Parallel workers write the same file, so every change reads it again under the lock
     (common.file_lock) and writes it back when the block ends without an error.
@@ -93,7 +93,7 @@ def edit_flow(flow):
         common.on_missing(folder)
     if not (folder / 'flow.json').is_file():  # no lock file in the folder of an unknown flow
         raise FlowError(missing)
-    with common.file_lock(folder / 'flow.lock'):
+    with common.file_lock(folder / 'flow.lock', wait):
         info = read_json(folder / 'flow.json')
         if not isinstance(info, dict):
             raise FlowError(missing)
@@ -421,7 +421,7 @@ def flow_sessions(flow):
     if not flow or not root.exists():
         return out
     for d in sorted(root.iterdir()):
-        meta = read_json(d / 'session.json', {}) or {}
+        meta = common.read_dict(d / 'session.json')
         if meta.get('flow') == flow:
             out.append(session_entry(d, meta))
     return out
@@ -435,6 +435,7 @@ def requeue_command(flow, sid):
 def flow_questions(flow):
     """The question records of the flow's queue (questions/q<N>.json), oldest first."""
     folder = common.flow_dir(flow) / 'questions'
+    common.on_listed(folder)  # a lost question file: a stop answer of the user must count
     found = [read_json(p) for p in folder.glob('q*.json')] if folder.is_dir() else []
     return sorted((q for q in found if isinstance(q, dict) and isinstance(q.get('seq'), int)),
                   key=lambda q: q['seq'])

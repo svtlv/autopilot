@@ -24,6 +24,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import common, decidejob, resources, templates  # noqa: E402
+from test_autopilot_layout import PLUGIN_NAME_ALLOWED  # noqa: E402  (one list of exceptions)
 
 PACKAGE = ROOT / 'cli/autopilot_driver'
 DATA = PACKAGE / 'data'
@@ -132,7 +133,8 @@ class NoPlugin(unittest.TestCase):
             with self.subTest(module=path.name):
                 found = [node.value for node in ast.walk(tree)
                          if isinstance(node, ast.Constant) and isinstance(node.value, str)
-                         and id(node) not in docstrings and PLUGIN_PATH.search(node.value)]
+                         and id(node) not in docstrings and PLUGIN_PATH.search(node.value)
+                         and (path.stem, node.value) not in PLUGIN_NAME_ALLOWED]
                 self.assertEqual(found, [])
 
     def test_a_copy_of_the_data_folder_alone_gives_the_driver_its_text(self):

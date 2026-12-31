@@ -11,8 +11,10 @@ import shutil
 import signal
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -782,6 +784,30 @@ class RunnerExit(netcase.WaitCase):
         sup = self.session(self.hung('--- task iteration 2 ---', code=0), max_restarts=0)
         sup.run()
         self.assertEqual((sup.state['status'], self.categories(sup)), ('done', ['hang']))
+
+
+class Save(unittest.TestCase):
+    def test_a_change_of_the_state_during_a_save_does_not_fail_it(self):
+        state = {}
+
+        class Model(dict):  # a read of its items is the moment of the other thread
+            def items(self):
+                state['answered_at'] = 1
+                return super().items()
+
+        class Steps(list):  # the same for a read of the list
+            def __getitem__(self, at):
+                state['sent_answer'] = 1
+                return super().__getitem__(at)
+
+        state.update(model=Model(name='x'), steps=Steps([Model(name='y')]), status='running')
+        sdir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, sdir, True)
+        sup = SimpleNamespace(sdir=sdir, state=state, state_lock=threading.RLock())
+        supervisor.Supervisor.save(sup)
+        saved = json.loads((sdir / 'state.json').read_text(encoding='utf-8'))
+        self.assertEqual((saved['model'], saved['steps'], saved['status']),
+                         ({'name': 'x'}, [{'name': 'y'}], 'running'))
 
 
 if __name__ == '__main__':

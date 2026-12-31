@@ -18,7 +18,13 @@ TABLE_HEAD = ('| Story | Title | Depends on | State | Plan | Branch | PR |',
 STEP_RE = re.compile(r'^###\s+(Story|Step)\s+(\d+[A-Za-z]?)\s*[\u2014\u2013-]\s*(\S.*?)\s*#*\s*$')
 NEAR_STEP_RE = re.compile(r'(?i)^###\s+(?:story|step)\b')
 HEADING_RE = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
-FIELD_RE = re.compile(r'(?i)^\s*(?:[-*+]\s+)?\*\*(depends on|done when)(?::\*\*|\*\*\s*:)\s*(.*?)\s*$')
+FIELD_RE = re.compile(r'(?i)^\s*(?:[-*+]\s+)?\*\*(depends on|done when|why|owner sees)'
+                      r'(?::\*\*|\*\*\s*:)\s*(.*?)\s*$')
+# the fields with free text, and their keys in a step
+TEXT_FIELDS = {'done when': 'done_when', 'why': 'why', 'owner sees': 'owner_sees'}
+# the fields that only the full check requires, each with its fix hint: their lines stay in the scope
+OWNER_FIELDS = {'why': 'the reason for this story',
+                'owner sees': 'what the owner sees after this story'}
 LIST_ITEM_RE = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+')
 DEP_RE = re.compile(r'(?i)(?:(?:story|step)\s+)?(\d+[a-z]?)')
 NONE_DEPS = ('none', 'nothing', 'n/a', '-', '\u2014', '\u2013')
@@ -35,6 +41,19 @@ SECTIONS = (
     ('Open questions', r'open questions\b'),
     ('Decision log', r'decision log\b'),
 )
+# the parts below are for the explanation of the epic: only the full check requires them
+RISKS = ('Risks and owner actions', r'risks? (?:and|&) owner actions?\b')
+# section: the columns of its tables, each with its header pattern and its fix hint
+COLUMNS = {
+    'Open questions': (
+        ('Proposed default', r'(?:proposed )?default',
+         'the answer that the story takes when the owner gives none'),
+        ('Effect', r'effects?', 'what the default changes for the owner')),
+    'Decision log': (
+        ('Alternatives considered', r'alternatives(?: considered)?', 'the other options'),
+        ('Why', r'why|reason', 'the reason for the decision'),
+        ('Decided by', r'(?:decided )?by', '`user` or `agent`')),
+}
 
 
 def headings(lines):
@@ -70,12 +89,18 @@ def parse_deps(raw):
     return (ids, None) if ids else (None, value)
 
 
+def twice(label, name, count):
+    return f'{label} has {count} **{name.capitalize()}:** lines: keep one'
+
+
 def parse_steps(text):
     """The steps of a design, in file order, and the problems of their headings and fields.
 
     Each step: id (lower case), keyword (Story or Step), title, line, depends_on (a list,
-    or None when the line is missing or unreadable), done_when (None when missing) and
-    scope (the rest of the step section).
+    or None when the line is missing or unreadable), done_when, why and owner_sees (None when
+    missing), fields (the number of lines of each field), scope (the rest of the step section,
+    with the lines of OWNER_FIELDS) and work (the scope with no line of a field). The problems
+    name no missing owner field: see owner_problems.
     """
     lines = text.replace('\r\n', '\n').split('\n')
     steps, problems, step, field = [], [], None, None
@@ -85,8 +110,8 @@ def parse_steps(text):
             m = STEP_RE.match(line)
             if m:
                 step = {'id': m.group(2).lower(), 'keyword': m.group(1), 'title': m.group(3),
-                        'line': number, 'depends_on': None, 'done_when': None, 'scope': [],
-                        'fields': {}}
+                        'line': number, 'depends_on': None, 'done_when': None, 'why': None,
+                        'owner_sees': None, 'scope': [], 'work': [], 'fields': {}}
                 steps.append(step)
                 continue
             step = None
@@ -101,23 +126,28 @@ def parse_steps(text):
         if m:
             name = m.group(1).lower()
             step['fields'][name] = step['fields'].get(name, 0) + 1
-            field = name if name == 'done when' else None
-            if name == 'done when':
-                step['done_when'] = m.group(2) or None
+            field = name if name in TEXT_FIELDS else None
+            if field:
+                step[TEXT_FIELDS[name]] = m.group(2) or None
             else:
                 step['depends_raw'] = m.group(2)
+            if name in OWNER_FIELDS:
+                step['scope'].append(line)
             continue
         if field and not fenced and line.strip() and not LIST_ITEM_RE.match(line) \
                 and not line.lstrip().startswith(('#', '**', '|')):
-            step['done_when'] = f"{step['done_when'] or ''} {line.strip()}".strip()
+            key = TEXT_FIELDS[field]
+            step[key] = f"{step[key] or ''} {line.strip()}".strip()
+            if field in OWNER_FIELDS:
+                step['scope'].append(line)
             continue
         field = None
         step['scope'].append(line)
+        step['work'].append(line)
     for step in steps:
         label = f"{step['keyword']} {step['id']}"
-        for name, count in step.pop('fields').items():
-            if count > 1:
-                problems.append(f'{label} has {count} **{name.capitalize()}:** lines: keep one')
+        problems += [twice(label, name, count) for name, count in step['fields'].items()
+                     if count > 1 and name not in OWNER_FIELDS]
         raw = step.pop('depends_raw', None)
         if raw is None or not raw.strip():
             problems.append(f'{label} has no **Depends on:** line: add "**Depends on:** none" '
@@ -132,7 +162,8 @@ def parse_steps(text):
         if not step['done_when']:
             problems.append(f'{label} has no **Done when:** line: add one "**Done when:** '
                             '<a result someone can check>" line to the step')
-        step['scope'] = '\n'.join(step['scope']).strip('\n')
+        for key in ('scope', 'work'):
+            step[key] = '\n'.join(step[key]).strip('\n')
     return steps, problems
 
 
@@ -252,16 +283,55 @@ def section_problems(lines):
     return problems
 
 
+def column_at(header, pattern):
+    """The index of the first cell of a table header that the pattern matches in full, or None."""
+    return next((i for i, h in enumerate(header)
+                 if re.fullmatch(pattern, h.replace('*', '').strip(), re.IGNORECASE)), None)
+
+
+def owner_problems(lines, steps):
+    """The parts that the explanation for the owner needs and the epic does not have.
+
+    Only the full check reads them: an epic that the user accepted before these parts still runs.
+    A section with no table is correct when it holds no list ("No open question.")."""
+    problems = []
+    for step in steps:
+        label = f"{step['keyword']} {step['id']}"
+        for name, hint in OWNER_FIELDS.items():
+            field, count = f'**{name.capitalize()}:**', step['fields'].get(name, 0)
+            if count > 1:
+                problems.append(twice(label, name, count))
+            elif not step[TEXT_FIELDS[name]]:
+                problems.append(f'{label} has no {field} line: add one "{field} <{hint}>" line '
+                                'to the step')
+    for section, columns in COLUMNS.items():
+        body = section_body(lines, dict(SECTIONS)[section])
+        found = tables(body)
+        if not found and any(LIST_ITEM_RE.match(line) for _, line, fenced in scan(body)
+                             if not fenced):
+            problems.append(f'{section} has a list and no table: write one table row for each '
+                            'item, with the columns ' + ', '.join(name for name, _, _ in columns))
+        for name, pattern, hint in columns:
+            if any(column_at(header, pattern) is None for header, _ in found):
+                problems.append(f'{section} has a table with no column "{name}": add it ({hint})')
+    name, pattern = RISKS
+    if not any(re.match(pattern, plain_title(title)) for _, _, title in headings(lines)):
+        problems.append(f'missing section: {name} (add a "## {name}" heading)')
+    return problems
+
+
 def title_of(lines):
     m = next((HEADING_RE.match(line) for _, line, fenced in scan(lines)
               if not fenced and re.match(r'^#\s', line)), None)
     return m.group(2) if m else None
 
 
-def check_design(path, data=None):
+def check_design(path, data=None, full=False):
     """Can autopilot run this design: its sections, steps and dependencies.
 
-    data are the bytes of the file when the caller read them already.
+    data are the bytes of the file when the caller read them already. full: the epic also needs
+    each part of the explanation for the owner (owner_problems). Only the checks before the
+    approval ask for it: a later start of an accepted epic must not fail on a new part.
     """
     path = Path(path)
     if data is None and not path.is_file():
@@ -290,6 +360,8 @@ def check_design(path, data=None):
     for loop in cycles(steps):
         pairs = ', '.join(f'{a} needs {b}' for a, b in zip(loop, loop[1:]))
         problems.append(f'dependency cycle: {pairs}: remove one of these dependencies')
+    if full:
+        problems += owner_problems(lines, steps)
     return {'verdict': 'redesign' if problems else 'ready', 'title': title_of(lines),
             'problems': problems,
             'steps': [{k: s[k] for k in ('id', 'title', 'depends_on', 'done_when', 'line')}
@@ -512,4 +584,4 @@ def step_brief(text, sid, design_path, limit=SCOPE_LIMIT):
 
 
 def cmd_design_check(args):
-    emit(dict(check_design(args.file), design=args.file))
+    emit(dict(check_design(args.file, full=True), design=args.file))

@@ -1,8 +1,8 @@
 """The end of a flow: its state `done`, and the mark that its final report was posted.
 
-    active ──► done     design publish (every story is done and the pull request exists), the end
-                        of an epic on the conductor (`flowend`), the publish of the done run of a
-                        simple flow, or `flow done`
+    active ──► done     the end of an epic on the conductor (`flowend`), `design publish` by hand of
+                        an epic with no open conductor record (every story is done and the pull
+                        request exists), the publish of the done run of a simple flow, or `flow done`
     done   ──► active   a new question (`reopen`), or a runner launch, a requeue or `AP flow
                         conduct` (`flowreopen`)
 
@@ -21,6 +21,11 @@ these problems into the final request (`open_problems`, `finalpr`), and then it 
 A story that did not end is `blocked` first (`block_open`), and each story with no merge has one
 problem (`write_story`).
 
+With a conductor record that did not end (`conducted`), `design publish` by hand ends no flow
+(`close_epic`): it only publishes, and the gate of the conductor (`conductepic`) ends the flow after
+its last look. A question can open a flow whose record is `done`. No gate runs for it again, so the
+publish ends that flow.
+
 `flow_finished` is the wider test of the watchdog: also an older flow, with a publish record and
 no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of the launch that
 opened the flow again, turns that older rule off: the record is of the work before. A merge
@@ -28,6 +33,16 @@ conflict that a conductor still handles (`conflict_open`) is work left too.
 
 `close` also writes the record `cleanup` (`cleanwatch`): the watchdog then finds a later merge of the
 final request with no chat. A flow that opens again loses it.
+
+Each end owes the chat one line about the final report. `owe_line` writes the record `report_line` of
+flow.json with the state `due`, in the same write as the end state (`flowcmd.settle_stop` does it for a
+stop). `end_key` names the end, so the record of an earlier end counts for no later one. `reportline`
+has the other states: `flow next` gives the line, or the watchdog sends it when no chat watches.
+
+A report of a group shows more flows. `reportgroup` saves the end of each one that it showed in full
+(`save_shown`), in the folder of the flow that the command named. `mark_group` marks each of them that
+still has this end. So a flow that ended later, or that opened again, keeps its own line. The mirror has
+no copy of this file: with no file, the mark asks for the report again.
 
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.
@@ -50,6 +65,12 @@ STOPPED = ('failed', 'blocked')  # the states of a story that ended with no merg
 CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
 FINAL = 'final'  # the field of flow.json with the draft state that the driver gave the final request
 DRAFT, NO_DRAFTS, READY = 'draft', 'no-drafts', 'ready'  # its `state` (`finalpr` explains them)
+LINE = 'report_line'  # the field of flow.json with the record of the line about the final report
+DUE = 'due'  # its first `state`: the chat did not get the line (`reportline` has the other ones)
+EXPLANATION = 'explanation'  # the field of flow.json with the record of the report model (`reportmodel`)
+DROPPED = 'dropped'  # its `state` after new work opened the flow (`flowreopen`)
+REPORT_INPUT = 'report-input.txt'  # in the flow folder: what the report model reads
+SHOWN = 'group-report.json'  # in the flow folder: the ends that its last group report showed
 
 
 def conflicted(step):
@@ -174,6 +195,27 @@ def write_stories(flow):
 
 # the end of a flow -------------------------------------------------------------------------------
 
+def ended_at(info):
+    """The recorded end of a flow that is done, stopped or paused, else None."""
+    ends = {DONE: info.get('done_at'), 'stopped': (info.get('stop') or {}).get('stopped'),
+            'paused': (info.get('halt') or {}).get('t')}
+    return ends.get(info.get('state'))
+
+
+def end_key(info):
+    """The name of the end of a done or stopped flow, such as `done:1797415250.75`. A flow that opens
+    again and ends again has another one. None for each other flow: a pause is no end."""
+    state = info.get('state')
+    return f'{state}:{ended_at(info) or 0}' if state in (DONE, 'stopped') else None
+
+
+def owe_line(info):
+    """In info (flow.json, the caller writes it with the end state): the chat gets the line about the
+    final report of this end. A `reported` mark is of work before this end."""
+    info.pop('reported', None)
+    info[LINE] = {'key': end_key(info), 'state': DUE, 't': now()}
+
+
 def live_sessions(flow):
     return [s['session'] for s in flow_sessions(flow) if s['alive']]
 
@@ -224,6 +266,7 @@ def close(info, why, by='autopilot', published=None):
         info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1,
                     result=INCOMPLETE if open_problems(info, published) else COMPLETE)
         cleanwatch.begin(info)
+        owe_line(info)
         note(info['flow'], 'the flow is done', why, by)
     return None
 
@@ -269,7 +312,9 @@ def epic_published(info):
 def keep_open(flow, info):
     """Mark an active flow `reopened` before the publish of its epic: with its request and a live
     session it stays active, and `flow_finished` would call it finished, so no watchdog would
-    restart a conductor that a kill stopped there. info: its flow.json, when the caller has it."""
+    restart a conductor that a kill stopped there. The gate calls it, and so does a publish by hand of
+    a flow that is `conducted`. Not inside an edit_flow block (the flow lock is not reentrant).
+    info: its flow.json, when the caller has it."""
     if info.get('reopened'):
         return
     with edit_flow(flow) as fresh:
@@ -277,9 +322,22 @@ def keep_open(flow, info):
             fresh['reopened'] = now()
 
 
+def conducted(flow):
+    """True when the gate of a conductor can still end the flow: its record did not end, or nobody can
+    read it. A lost record comes back from the mirror first."""
+    path = conductrec.path(flow)
+    if not path.exists():
+        common.on_lost(path)
+    rec = conductrec.read(flow)
+    return path.exists() if rec is None else rec.get('state') not in conductrec.FINAL
+
+
 def close_epic(info):
     """After a design publish, inside an edit_flow block: True when the epic is done now. It needs
-    the saved proof of its request (`epic_proved`)."""
+    the saved proof of its request (`epic_proved`). An open flow that is `conducted` stays open: only
+    the gate of the conductor ends it."""
+    if info.get('state') != DONE and conducted(info['flow']):
+        return False
     stories = (info.get('steps') or {}).values()
     if not (info.get('epic') or {}).get('pr') or any(s.get('state') != 'done' for s in stories) \
             or not epic_proved(info):
@@ -317,7 +375,8 @@ def reopen(flow):
     info = load_flow(flow)
     if info and flow_finished(info):
         t = now()
-        for key in ('result', cleanwatch.FIELD):  # they were of the end before this question
+        # they were of the end before this question; the next end gets its own report line
+        for key in ('result', 'reported', cleanwatch.FIELD):
             info.pop(key, None)
         write_json(flow_file(flow), dict(info, state='active', reopened=t, updated=t))
         note(flow, 'the flow is open again', 'a new question comes in it')
@@ -337,7 +396,8 @@ def done_by_hand(flow):
         if why:
             raise FlowError(f'flow {flow} cannot be done now: {why}')
     return {'flow': flow, 'state': DONE,
-            'next': 'write the final report, if it is not written; start no new watcher'}
+            'next': f'run AP flow next --flow {flow} one time: it gives the last news and ends at '
+                    'once'}
 
 
 def mark_flow(flow):
@@ -355,6 +415,50 @@ def mark_flow(flow):
     return {'ok': True, 'flow': flow, 'sessions': found}
 
 
+def save_shown(flow, ends):
+    """Save what the group report of the flow showed. ends: {flow: `end_key`} of each flow that it showed
+    in full. It replaces the record of the report before. A flow with no folder gets none."""
+    folder = common.flow_dir(flow)
+    if folder.is_dir():
+        write_json(folder / SHOWN, {'t': now(), 'flows': ends})
+
+
+def mark_end(flow, key):
+    """`mark_flow` for a flow that still has the end `key`: True. False for a flow with another end or
+    with none: nothing changes."""
+    if end_key(load_flow(flow) or {}) != key:
+        return False
+    with edit_flow(flow) as info:
+        if end_key(info) != key:  # new work opened it meanwhile
+            return False
+        for s in flow_sessions(flow):
+            mark_session(common.state_root() / 'sessions' / s['session'])
+        info['reported'] = now()
+    return True
+
+
+def mark_group(flow):
+    """`mark-reported --flow --group`: `mark_end` for each flow that the last group report of this flow
+    showed. A flow whose lock stays held does not hold back the other ones: the error at the end names
+    it, and the same command marks it later."""
+    if load_flow(flow) is None:
+        raise FlowError(f'unknown flow: {flow}')
+    ends = common.read_dict(common.flow_dir(flow) / SHOWN).get('flows')
+    if not isinstance(ends, dict):
+        raise FlowError(f'no group report of the flow {flow} is saved: run report --flow {flow} --group '
+                        'and show its text, then run this command again')
+    marked, left, busy = [], [], []
+    for name, key in ends.items():
+        try:
+            (marked if mark_end(name, key) else left).append(name)
+        except common.LockTimeout:
+            busy.append(name)
+    if busy:
+        raise FlowError(f"another command works on {', '.join(busy)}, so it has no mark: run this "
+                        'command again')
+    return {'ok': True, 'flow': flow, 'marked': marked, 'not_marked': left}
+
+
 def mark_session(sdir):
     write_json(sdir / 'reported.json', {'t': now()})
 
@@ -363,8 +467,10 @@ def cmd_mark_reported(args):
     if bool(args.session) == bool(args.flow):
         die('give a session or --flow ID')
     if args.flow:
-        run_flow_command(mark_flow, args.flow)
+        run_flow_command(mark_group if args.group else mark_flow, args.flow)
         return
+    if args.group:
+        die('--group needs --flow ID')
     mark_session(session_dir(args.session))
     emit({'ok': True})
 
@@ -375,6 +481,9 @@ def add_parsers(sub, flow, cmd_done):
     s = sub.add_parser('mark-reported')
     s.add_argument('session', nargs='?')
     s.add_argument('--flow', help='every session of this flow')
+    s.add_argument('--group', action='store_true',
+                   help='with --flow: each flow that the last `report --group` of this flow showed, '
+                        'when it still has the same end')
     s.set_defaults(fn=cmd_mark_reported)
     s = flow.add_parser('done', help='the work of the flow is finished: its watcher ends, and '
                                      'nothing wakes its chat')

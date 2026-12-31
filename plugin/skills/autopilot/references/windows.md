@@ -26,8 +26,9 @@ with PowerShell syntax, for example `$env:AUTOPILOT_STATE_DIR = 'D:\autopilot'`.
 | `.ralphex/scripts/codex-agrouter.cmd` | Runner entrypoint; chooses Python and forwards arguments |
 | `.ralphex/scripts/codex-agrouter.py` | Resolves project docs, removes the extra `exec`, calls agrouter and preserves stdin and the exit code |
 
-Set `codex_command` to the returned `.cmd` path. Commit both files. Keep
-forward slashes in the runner config; quote paths in shell commands.
+Set `codex_command` to the returned `.cmd` path. The setup skill commits both
+files with the config. Keep forward slashes in the runner config; quote paths in
+shell commands.
 `config-summary`, `set-docs` and plan review recognize the pair and use
 the companion Python file's routing docs.
 

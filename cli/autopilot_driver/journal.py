@@ -98,6 +98,42 @@ def ops_dir(flow=None, sdir=None):
     return common.make_dirs(base / 'ops')
 
 
+def path_of(folder, kind, key=None):
+    """The file of the journal <kind>[-<key>]. When only the local file is lost, it comes back
+    from the state mirror first (`common.on_lost`)."""
+    path = Path(folder) / f'{_name(kind, key)}.json'
+    if not path.exists():
+        common.on_lost(path)
+    return path
+
+
+@contextlib.contextmanager
+def until_recorded(record):
+    """For an operation whose effect the block records in another file: yield the `watch` of its
+    create, and finish the journal record only when no effect can be there with no record. The
+    record stays while a child runs, and after an interrupt (KeyboardInterrupt, SystemExit). After
+    an error, it stays when the block started a create (data `create_at`), or when an earlier run
+    left the record. Then the next run resumes it, and a block with no error finishes it.
+    `watch.unseen` is True when an earlier run started a create and left the record: the effect
+    can be there. A block that cannot look for it raises, so the record stays."""
+    made = []
+
+    def watch(do):
+        made.append(True)
+        record.store(create_at=time.time())
+        return record.watched(do)
+
+    watch.unseen = bool(record.data.get('create_at'))
+    try:
+        yield watch
+    except Exception:
+        if not (made or record.resumed or record.live_children()):
+            record.finish()
+        raise
+    if not record.live_children():
+        record.finish()
+
+
 def crash_points(kind, steps):
     """Every crash point of an operation, in the order a full run passes them."""
     middle = [f'{kind}.{step}.{when}' for step in steps for when in ('before', 'done')]
@@ -144,6 +180,17 @@ def adopted(folder, kind, key, guard):
         mine.remove(path)
 
 
+def _sound(record, kind):
+    """True when `begin` can use record: a journal of kind whose containers have their types."""
+    if not isinstance(record, dict) or record.get('kind') != kind:
+        return False
+    children = record.get('children', [])
+    return (isinstance(record.get('data', {}), dict) and isinstance(record.get('done', {}), dict)
+            and isinstance(children, list)
+            and all(isinstance(c, dict) and isinstance(c.get('pid'), int) and c.get('label')
+                    for c in children))
+
+
 def begin(folder, kind, key=None, params=None, steps=(), reconcile=None, data=None,
           resume=None):
     """Open the journal <kind>[-<key>].json, or resume it when its params are equal.
@@ -169,7 +216,7 @@ def begin(folder, kind, key=None, params=None, steps=(), reconcile=None, data=No
     path = folder / f'{name}.json'
     params = _plain(params)
     old = common.read_json(path)
-    if old is None and path.exists() or old is not None and not isinstance(old, dict):
+    if old is None and path.exists() or old is not None and not _sound(old, kind):
         raise JournalError(f'{path} cannot be read: it is kept for a manual check')
     superseded = None
     if old is not None:
@@ -333,7 +380,8 @@ class Journal:
 
 def _live(record):
     """The labels of the children that the journal record stores and that still run."""
-    return [child.get('label') or '?' for child in record.get('children') or ()
+    children = record.get('children')
+    return [child.get('label') or '?' for child in (children if isinstance(children, list) else ())
             if isinstance(child, dict) and not common.owner_gone(child.get('pid'), child.get('token'))]
 
 

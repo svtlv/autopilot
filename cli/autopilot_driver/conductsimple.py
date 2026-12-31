@@ -37,10 +37,7 @@ Rules of the run:
   first: an open new-worktree journal (the same start goes on), the run of the record, and a run
   session of the flow that a kill left with no record (`conductheal.last_run`).
 - The watch of the run is the one of an epic story (`conductstory.watch_run`): the prompts, a
-  resume, a stopped run (a driver question) and a failed run (`conductfail`: `run-failed`, the limit
-  rule).
-- The limit rule starts the run again in the folder of the run (`start_again`), never in a second
-  worktree.
+  resume, a stopped run (a driver question) and a failed run (`conductfail`: `run-failed`).
 - A kill can leave a recorded run with no supervisor (`flowreopen` records the new run of an ended
   flow first). Before the conductor finishes such a start, it reads the final request (`unstarted`).
   A merged request: nothing starts, and the flow and the record end (`end_merged`). A request that
@@ -64,7 +61,8 @@ Rules of the publish:
 - A publish follows the retry rule (`publishretry`): a temporary error gets new tries. A refused
   publish asks one driver question. With no network it asks nothing (`offline`), and a later
   pass tries again, until `network_wait` is over. Its problem names the run branch (`by_hand`).
-- `close` ends the flow after the publish, when no session of it is live. Before that, the request
+- `close` ends the flow after the publish, when no session of it is live. The report model comes first
+  (`reportmodel.step`), but not in a flow that the user ended. Then the request
   gets its draft state and its list of open problems (`flowend.settle`). A kill between
   these steps leaves the flow open, and the next pass does the rest with no second publish. A flow
   that the user ended with `AP publish` gets this too, while its record is open (`conductor`).
@@ -79,8 +77,8 @@ Layer: it imports `changeapply`, `changecheck`, `changerun`, `changes`, `common`
 `conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstart`, `conductstory`,
 `control`, `decide`,
 `flowdone`, `flowend`, `flowreopen`, `flows`, `guard`, `layout`, `place`, `publish`, `publishretry`,
-`questions`, `remotes`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`. `conductor` and
-`simpleend` import it.
+`questions`, `remotes`, `reportmodel`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`.
+`conductor` and `simpleend` import it.
 """
 import contextlib
 import functools
@@ -92,9 +90,9 @@ import sys
 from . import (
     changeapply, changecheck, changerun, changes, common, conductend, conductfail, conductheal,
     conductprompt, conductpush, conductrec, conductstart, conductstory, control, decide, flowdone,
-    flowend, flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
-    simpledecide, simpleexplain, simplestory)
-from .place import implementation_place, run_work
+    flowend, flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, reportmodel,
+    runcmd, simpledecide, simpleexplain, simplestory)
+from .place import run_work
 from .simplestory import given_plan, SIMPLE_ID
 
 PLAN_FILE = 'plan-file'  # the driver question of a given plan file that the runner cannot use
@@ -219,8 +217,10 @@ def check(conductor, info, rel, done, why, session=None):
     flow, path = conductor.flow, Path(info['repo']) / rel if rel else None
     verdict = conductstart.plan_verdict(info['repo'], path)
     if verdict not in conductstart.USABLE:
-        note(flow, 'the plan of the flow fails plan check', f'plan check: {verdict}')
-        return conductstory.ask(conductor, SIMPLE_ID, why, session, {**conductstory.ASKS, **ASKS})
+        problem = f'plan check: {verdict}'
+        note(flow, 'the plan of the flow fails plan check', problem)
+        return conductstory.ask(conductor, SIMPLE_ID, why, session, {**conductstory.ASKS, **ASKS},
+                                error=problem)
     title, goal = simpleexplain.head_of(path)
     conductrec.update_story(
         flow, SIMPLE_ID, plan_file=rel, title=title, goal=goal,
@@ -260,8 +260,7 @@ def run(conductor, story, rec, info):
             return None  # the driver question waits
         conductrec.update_story(flow, SIMPLE_ID, run_session=first)
     return conductstory.watch_run(conductor, SIMPLE_ID, story, rec, first,
-                                  functools.partial(ran, flow),
-                                  functools.partial(start_again, conductor, info))
+                                  functools.partial(ran, flow))
 
 
 def unstarted(flow, session):
@@ -329,32 +328,14 @@ def adopt(conductor, info, session):
 
 
 def start(conductor, story, info):
-    """Start the run in the place of the story record: its session id, or None."""
-    return launch(conductor, info['repo'], story['plan_file'],
-                  (story['place'] or {}).get('run_args') or (), info.get('cli_args') or ())
-
-
-def start_again(conductor, info, extra):
-    """Start the run of the same plan again with more runner flags (extra), in the folder of the
-    run: its worktree, or the flow repository. A run that made its branch is on it, so `AP place`
-    gives the arguments that fit now."""
-    folder, plan = simplestory.worktree_of(info, SIMPLE_ID), simplestory.plan_path(info)
-    if plan is None:
-        return not_started(conductor, 'the plan file of the run is gone')
-    here = next(option for option in implementation_place(folder, plan=plan)['options']
-                if option['option'] == 'here')
-    flags = [arg for arg in info.get('cli_args') or () if arg != '--worktree']
-    return launch(conductor, folder, layout.repo_relative(folder, str(plan)), here['run_args'],
-                  runcmd.with_flags(flags, extra))
-
-
-def launch(conductor, folder, rel, run_args, cli_args):
-    """`AP run` of the plan rel in the folder: the session id, or None when it did not start (one
-    driver question then)."""
+    """`AP run` of the plan in the place of the story record: the session id, or None when it did
+    not start (one driver question then)."""
     flow, out = conductor.flow, io.StringIO()
+    folder, rel = info['repo'], story['plan_file']
+    run_args = (story['place'] or {}).get('run_args') or ()
     try:
         with contextlib.redirect_stdout(out), decide.in_folder(folder):
-            started = runcmd.start_simple_run(flow, rel, run_args, cli_args)
+            started = runcmd.start_simple_run(flow, rel, run_args, info.get('cli_args') or ())
     except conductheal.FAILED_STARTS as exc:
         # the error can quote the name of the plan or a heading of it
         sys.stdout.write(changecheck.shown_text(out.getvalue(), folder))
@@ -370,7 +351,7 @@ def launch(conductor, folder, rel, run_args, cli_args):
 def not_started(conductor, problem):
     """The run did not start: the driver question waits."""
     note(conductor.flow, 'the conductor could not start the run of the flow', problem)
-    conductstory.ask(conductor, SIMPLE_ID, 'run-start')
+    conductstory.ask(conductor, SIMPLE_ID, 'run-start', error=problem)
     return None
 
 
@@ -471,7 +452,7 @@ def refused(conductor, session, problem):
     if decide.flow_quiet(flow) or offline(flow, session, problem):
         return None  # a stop came: the next pass ends the conductor
     note(flow, f'the conductor could not publish the run {session} of the flow', problem)
-    return conductstory.ask(conductor, SIMPLE_ID, PUBLISH, session, asks=ASKS)
+    return conductstory.ask(conductor, SIMPLE_ID, PUBLISH, session, asks=ASKS, error=problem)
 
 
 def offline(flow, session, problem):
@@ -496,17 +477,19 @@ def run_after(flow, info):
 
 def close(conductor):
     """End the published flow, then the record: the result `done`. None while a session of the flow
-    lives, or its request waits for a write: the next pass tries again."""
+    lives, its report model writes, or its request waits for a write: the next pass tries again."""
     flow = conductor.flow
     info = flows.load_flow(flow) or {}
     is_open = info.get('state') != flows.DONE  # else `AP publish` of the user ended it
     if is_open:
-        live = flowdone.live_sessions(flow)
+        live = reportmodel.others(flow)
         if live:  # no write of flow.json in each pass
             simpledecide.note_once(flow, CLOSE_WAITS, f"live sessions: {', '.join(live)}")
             return None
         if run_after(flow, info):
             return None  # its result decides about the request
+        if not reportmodel.step(flow):
+            return None
     why = PUBLISHED if info.get('publish') else NO_REQUEST
     if not flowend.settle(flow, published=why if is_open else None):
         return None

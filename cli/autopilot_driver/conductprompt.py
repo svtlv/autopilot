@@ -54,6 +54,9 @@ A draft that has an open change request of the user (`draft_changes`) gets no qu
 router answers it `revise` in this pass or in the next one. The job of a question prompt names
 the open changes (`event_text`), and they stay open.
 
+The question of a draft has its explanation from `questions.add`. A draft that the user edits while its
+question is open gets a new one in the next pass (`qexplain.refresh`).
+
 Each step finds its earlier work first (the record, then the decisions of the prompt and the
 answer in the inbox), so a kill between a start and the record write starts nothing twice.
 `catch_up` advances the decisions of closed prompts of one kind: their outcome comes after the
@@ -74,15 +77,15 @@ The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `ta
 other modules call them here.
 
 Layer: it imports `answers`, `common`, `conductanswer`, `conductrec`, `conductrules`, `decide`,
-`decidebudget`, `decidejob`, `decidelost`, `flows`, `ini`, `promptkind`, `questions`, `retry`, `supervisor/` and
-`watch`.
+`decidebudget`, `decidejob`, `decidelost`, `flows`, `ini`, `promptkind`, `qexplain`, `questions`, `retry`,
+`supervisor/` and `watch`.
 """
 import contextlib
 import json
 
 from . import (
     answers, common, conductanswer, conductrec, conductrules, decide, decidebudget, decidejob,
-    decidelost, flows, ini, questions, retry)
+    decidelost, flows, ini, qcontext, qexplain, questions, retry)
 from .promptkind import (  # noqa: F401  (the other modules read each name here)
     DESIGN, event_of, event_text, handled_key, Kind, kind_of, open_changes, PLAN, review_tools,
     subject_of)
@@ -143,12 +146,15 @@ def problem_of(exc, output):
         else shortened(exc) or type(exc).__name__
 
 
-def driver_question(flow, text, options, reason, about='', recommend=1, never=False):
+def driver_question(flow, text, options, reason, about='', recommend=1, never=False, *, why, sid=None,
+                    session=None, error=None):
     """The qid of the open driver question of the conductor with this text, else of a new one
     (with a note; about ends its text). recommend: the number of the recommended option, or None: then
     its reason says what no reply does. Only a question that recommends its first option (a stop
     answer) takes no free text. never: the question has no end, so its reason says nothing about no
-    reply. None in a quiet flow: questions.add reopens a done flow."""
+    reply. why, sid, session and error give its context (`qcontext.of_driver`): the key of the question,
+    its story, its session and the error text. None in a quiet flow: questions.add reopens a done
+    flow."""
     found = [q for q in flows.flow_questions(flow)
              if q.get('from') == conductrec.LABEL and q.get('question') == text
              and flows.unanswered(q)]
@@ -159,7 +165,8 @@ def driver_question(flow, text, options, reason, about='', recommend=1, never=Fa
     reason = reason if recommend or never else decidebudget.no_option(reason)
     qid = questions.add(flow, conductrec.LABEL, text, reason, DRIVER_KEY, options=options,
                         kind='choice' if recommend == 1 else 'question',
-                        recommend=recommend, never=never)['qid']
+                        recommend=recommend, never=never, context=qcontext.of_driver(
+                            flow, why, sid, session, options, recommend, never, error))['qid']
     note(flow, f'asked the driver question {qid}{about}', reason, question=qid)
     return qid
 
@@ -227,6 +234,8 @@ def handle(flow, sid, waiting, rec, kind=DESIGN):
     if what == 'review' and (ref or not value):  # not a rule, an answer of no start or a qid
         return review(flow, sid, waiting, rec, key, ref, kind)
     if value:
+        if what == 'draft':
+            qexplain.refresh(flow, value)  # the user can edit the draft while the question is open
         return no_reply(flow, key, value, kind.stop_reason) \
             or {'did': 'handled', 'key': key, 'value': value}
     if what == 'default':
@@ -331,10 +340,11 @@ def number(did):
     return int(found[1]) if found else 0
 
 
-def newest_decision(flow, event, subject, after=None):
+def newest_decision(flow, event, subject, after=None, also=None):
     """The ref of the newest decision of the flow with this event and subject and an id above
     after (a decision id `d<N>`), or None: a kill can come between a start and the record
-    write. A decision that replaced a lost one (`recovery`) is found through the lost one only."""
+    write. A decision that replaced a lost one (`recovery`) is found through the lost one only.
+    also: a second subject that counts the same."""
     root, best = decide.decisions_dir(flow), None
     for folder in sorted(root.iterdir()) if root.is_dir() else ():
         n = number(folder.name)
@@ -342,7 +352,7 @@ def newest_decision(flow, event, subject, after=None):
             continue
         rec = decidelost.facts_of(flow, folder.name)  # also of a record that cannot be read now
         if rec['event'] == event and not rec.get('recovery') \
-                and rec['subject'] == subject and (best is None or n > best[0]):
+                and rec['subject'] in (subject, also or subject) and (best is None or n > best[0]):
             best = (n, decide.ref_of(flow, folder.name))
     return best[1] if best else None
 

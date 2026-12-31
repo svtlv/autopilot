@@ -455,12 +455,14 @@ def runs_session(command, meta, head=None):
     """True when a command line holds the runner path and the target of the session.
 
     The plain words of each must follow one another, with no other word between them: ps
-    escapes what is not plain ASCII, and Windows adds quotes. The target is a whole argument: a
-    space, a quote or the end is around it (run.md is not run.md+backup), and only options
-    follow the plan of a run. An end of it that ps escapes has no such check. A run that
-    continues in its worktree has the plan path relative to the repository, in the POSIX form.
-    head: a whole argument to find before the target, in the place of the runner path.
+    escapes what is not plain ASCII, and Windows adds quotes. The target is a whole argument (run.md
+    is not run.md+backup), and only options follow the plan of a run. An end of it that ps escapes
+    has no such check. A run in its worktree has the plan path relative to the repository.
+    head: a whole argument to find before the target, in the place of the runner path. A report model
+    needs its target only: a random identifier (a launcher can change the program path).
     """
+    if decidelaunch.is_report(meta):
+        return str(meta['target']) in command
     targets = [str(meta['target'])]
     if os.path.isabs(targets[0]):
         try:
@@ -497,9 +499,8 @@ def runs_session(command, meta, head=None):
 
 
 def runs_arguments(command, meta):
-    """True when a command line holds the first runner argument that autopilot adds and the
-    target: a runner path that is a launcher (a shim that execs the real runner) is not in the
-    command line of its process any more. This is not proof enough to stop a process."""
+    """True when a command line holds the first runner argument that autopilot adds and the target: a
+    launcher (a shim that execs the real runner) is not in it. This is no proof to stop a process."""
     return runs_session(command, meta, head='--no-color')
 
 
@@ -551,9 +552,9 @@ def stop_orphan_runner(sdir, meta):
 
 
 def refuse_unrecorded_runner(sdir, meta):
-    """FlowError while a process runs the command or the runner arguments of session sdir, or
-    no process can be read: its supervisor was killed between the start of the runner and the save of its pid. Nothing
-    is stopped, because no record says that such a process is that runner."""
+    """FlowError while a process runs the command or the runner arguments of session sdir, or no process
+    can be read: its supervisor was killed before it saved the pid. Nothing is stopped, because no
+    record says that such a process is that runner."""
     found = procinfo.process_list()
     pids = None if found is None else [
         str(pid) for pid, command in found

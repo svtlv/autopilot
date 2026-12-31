@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from . import account, acctswitch, chataccount, common, switchreport, updateblock, watchdog
-from .common import LAUNCHER, one_line, read_json, state_root
+from .common import LAUNCHER, one_line, read_dict, read_json, state_root
 from .sessions import in_repo
 from .watch import (
     limit_line, recent_sessions, short_text, TO_POST, unreported_end, watch_status)
@@ -92,7 +92,7 @@ def unposted_updates(data, chat):
     root = state_root() / 'sessions'
     for d in sorted(root.iterdir(), reverse=True)[:40] if root.exists() else []:
         if (d / TO_POST).exists() and \
-                (read_json(d / 'session.json', {}) or {}).get('owner') == chat:
+                read_dict(d / 'session.json').get('owner') == chat:
             found.append((d.name, d))
     root = state_root() / 'flows'
     for d in sorted(root.iterdir(), reverse=True)[:40] if root.exists() else []:

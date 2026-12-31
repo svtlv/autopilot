@@ -8,7 +8,8 @@ the chat runs the command of each item, so no worker takes part.
     wake_item       a `flow wake` that a kill stopped
     side_items      each side task (`side`) with a result that no chat relayed (action `side`), and
                     each `running` task with no sign of life (a blocked item). Both read the
-                    record and write nothing: `side.seen_state` sees a settled result file
+                    record and write nothing: `side.seen_state` sees a settled result file. The
+                    field `side` of the blocked item tells `recoverask` to ask no question
     decision_items  each lost decision model (a session of kind decide): `AP resume <session>`,
                     or a blocked item when its inbox holds a stop request that a kill cut.
                     A decision model that ended gets no item: the driver reads its result
@@ -78,7 +79,7 @@ def side_items(data, chat):
                 f'side task {sid} is running with no sign of life for {minutes} min\n'
                 'Check the subagent with the host. When it is lost, ask the user whether to start '
                 f'the task again or to close it with AP side done --flow {flow} --id {sid} '
-                '--result-file FILE.')))
+                '--result-file FILE.'), side=sid))
     return found
 
 
@@ -94,7 +95,8 @@ def decision_items(data, chat):
         if guard.stop_request(s['dir']):
             found.append(chat.block(data.info.get('stage'), (
                 f"{why} and its inbox holds a stop request\nAsk the user. Run AP resume "
-                f"{s['session']} only when the user wants this decision model to go on.")))
+                f"{s['session']} only when the user wants this decision model to go on."),
+                session=s['session'], resume=f"AP resume {s['session']}"))
         else:
             found.append(chat.item('resume', data.info.get('stage'), why,
                                    f"AP resume {s['session']}", session=s['session']))

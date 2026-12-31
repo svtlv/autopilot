@@ -1,10 +1,10 @@
 ---
 name: autopilot
-description: 'This skill should be used when the user runs "/autopilot" or "$autopilot", or asks to "autopilot this", "plan and implement this autonomously", "do the full autopilot run", "take this from idea to code", "plan it, explain it, then build it", "run the whole plan-and-execute flow" or "build this while I''m away", or when a message starts with "autopilot: wake flow". The chat starts a flow on the autonomous plan runner and model router and then watches it: a triage question (one story or an epic), then the conductor of the driver does every step with no subagent. One story is planned, explained, run and published. An epic comes from the design step of the runner and a design review; its stories run in parallel worktrees, each planned, run, published and merged into the integration branch epic/<slug>, with one final pull request. The chat relays the critical questions one at a time, records change requests, takes the recommended answers when the user is away, and always ends with a short report: first the result and the actions of the user, then every decision made without the user, the problems, and the goal and what was done.'
+description: 'This skill should be used when the user runs "/autopilot" or "$autopilot", or asks to "autopilot this", "plan and implement this autonomously", "do the full autopilot run", "take this from idea to code", "plan it, explain it, then build it", "run the whole plan-and-execute flow" or "build this while I''m away", or when a message starts with "autopilot: wake flow" or "autopilot: report flow". The chat starts a flow on the autonomous plan runner and model router and then watches it: a triage question (one story or an epic), then the conductor of the driver does every step with no subagent. One story is planned, explained, run and published. An epic comes from the design step of the runner and a design review; its stories run in parallel worktrees, each planned, run, published and merged into the integration branch epic/<slug>, with one final pull request. The chat is only a relay: it shows the text of the driver, relays the questions one at a time and records change requests. The driver takes the recommended answers when the user is away, and each flow ends with a report: first the result and the actions of the user, then every decision made without the user, the problems, and the goal and what was done.'
 argument-hint: "[task description | path to an existing plan file] [-- extra runner flags]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.21.0"
+  version: "2.27.0"
 ---
 
 # Autopilot
@@ -12,9 +12,9 @@ metadata:
 Take a task from description to implemented code with the autonomous plan
 runner (ralphex) and model router (agrouter). The driver does the work: its
 conductor runs each step of the flow with no subagent. This chat is the
-orchestrator: it starts the flow, watches it, relays the critical questions
-to the user one at a time, records the change requests and writes the final
-report.
+orchestrator. It starts the flow, and then it is only a relay: it runs an `AP`
+command, shows its text as it is, and relays a question or an answer. The driver
+writes all text that the user reads.
 
 ```
  task ─► chat: triage, one story or an epic?
@@ -62,14 +62,18 @@ again. On any other exit code, show the message that the finder printed on stder
 When the CLI fails with a Python error (for example a `SyntaxError` or a missing
 standard-library name), tell the user to update Python to the latest stable version.
 
+The finder has one more command: `python3 <skill-dir>/../../scripts/find_cli.py plugin`,
+with the same `<skill-dir>`. The setup gate runs it
+("Run the Check" in `preflight.md`). It needs no CLI and looks for none, so `where` stays the
+only CLI lookup.
+
 ## Working Unattended
 
 The flow keeps going when the user steps away:
 
-- trivial questions get the recommended answer at once, with one `⏩`
-  line; only critical questions reach the user ("Critical or Trivial" in
-  `references/response-times.md`);
-- every critical question goes through the flow's question queue with a
+- the driver answers the routine questions, and `flow next` shows one `⏩`
+  line for each one. The chat relays each other question and judges none;
+- every question for the user goes through the flow's question queue with a
   recommendation. The queue shows one question at a time. Its timer starts
   when the question is shown: 15 min for triage, 60 min for the epic and
   for the decision to implement. With no chat, the conductor starts it once
@@ -78,8 +82,9 @@ The flow keeps going when the user steps away:
 - the driver keeps the flow state on disk, so the watchdog starts a lost
   conductor again and a new chat continues with `AP flow next`
   (`references/control.md`);
-- failures are recovered per `references/recovery.md`, and rate limits
-  are waited out per `references/limits.md`. Never leave a limited flow
+- the driver recovers a failed run or asks the user, and the chat repairs nothing
+  ("In a Flow" in `references/recovery.md`). The driver also waits out the rate
+  limits (`references/limits.md`). Never leave a limited flow
   without an armed wake-up;
 - every decision lands in the decision log, every story ends in a pull
   request, and the flow always ends with the full report (Step 6).
@@ -92,11 +97,13 @@ the user without a time limit.
 Show every question as "Showing a Question" in `references/hosts.md`
 says: plain text, a push notification, and the text as the last part of
 the last message. Nothing follows a question. The turn ends at once.
-Never use a blocking dialog for a timed question.
+Never use a blocking dialog for a timed question. The `text` of `AP question
+shown` is complete: show it in full and unchanged, and add no explanation
+("Relay a Question" in `references/orchestrator.md`, also for an older CLI).
 
 | Question | Kind |
 |---|---|
-| Triage (`triage`), critical draft reviews (`draft` or `design`), approval to start stories (`design`), the decision to implement (`decide`), critical questions of the conductor or a decision model | Timed: plain text, then the notification |
+| Triage (`triage`), the review of a draft (`draft` or `design`), approval to start stories (`design`), the decision to implement (`decide`), questions of the conductor or a decision model | Timed: plain text, then the notification |
 | An optional item, an update or doc drift in the setup gate (`preflight`) | Timed: plain text, then the notification |
 | The task description (Step 1), a required setup item (Step 0), the offer to continue an active flow, a plan to pick (`plan_pick`), free text without a default | Untimed: a dialog only when the user wrote in the last 5 minutes, else plain text |
 
@@ -146,8 +153,8 @@ in the background for the rest of the flow.
 ## Step 3 — SIMPLE Path
 
 The conductor plans with ralphex, explains the plan, asks the
-implement-or-stop question (`decide`, 60 min) with the explanation as its
-details file, runs the plan and publishes the run ("The SIMPLE Stages" in
+implement-or-stop question (`decide`, 60 min) with the full explanation in its
+text, runs the plan and publishes the run ("The SIMPLE Stages" in
 `references/driver.md`). The chosen implement option is the consent to run
 and to open the pull request.
 
@@ -172,25 +179,25 @@ The setting is the consent to run and to open the pull request.
    dependencies are merged. The approved epic is the consent: a story plan
    has no implement-or-stop question.
 4. When every story is done, the conductor opens one pull request from
-   `epic/<slug>` into the base branch. It merges the base into `epic/<slug>`,
-   corrects a conflict and failed checks. The flow ends `complete` when that
-   request can merge. While a problem is open, such as a blocked story, it ends
-   `incomplete` and the request is a draft ("The epic step" in
+   `epic/<slug>` into the base branch. It merges the base into `epic/<slug>`
+   and corrects a conflict and failed checks. The flow ends `complete` when that
+   request can merge. The owner merges it and handles a later conflict. While a
+   problem is open, such as a blocked story, it ends `incomplete` and the request
+   is a draft ("The epic step" in
    `references/driver.md`).
 
 ## Step 5 — Watch and Relay
 
 On each return of `AP flow next`: post all update lines of the return as
-they are, in order, inside ONE fenced `text` block. Add 1 to 3 short plain
-sentences below the block, and put nothing above it. Action lines (`LOST`,
-`LIMIT`, `NO NEWS`, `FLOW ...`) stay outside the block. Relay the head
-question as "Showing Questions" says (`references/orchestrator.md`). The
-question stays last. A lost session or a dead conductor gives
-`AP flow recover` ("Recover the Flow" there). The user can ask about the
+they are, in order, inside ONE fenced `text` block. Put nothing above the
+block, and add no sentences below it. Action lines (`LOST`, `LIMIT`,
+`NO NEWS`, `FLOW ...`) stay outside the block. Relay the head question as
+"Showing Questions" says. The question stays last. A lost session or a dead
+conductor gives `AP flow recover` ("Recover the Flow" there). The user can ask about the
 flow or have it changed at any time: a change of the plan goes to
 `AP change add` ("Change Requests" there), "stop" gives `AP flow stop`, and
-each other request follows `references/control.md`. Answer a status request in
-the layout of "The Status of All Stories" in `references/monitoring.md`.
+each other request follows `references/control.md`. For a status request,
+follow "The Status of All Stories" in `references/monitoring.md`.
 
 For "pause" or "continue" of the whole flow, run `AP --version` first. With
 CLI 1.3.0 or newer, "pause" gives `AP flow pause`, and "continue" of a paused
@@ -212,29 +219,26 @@ in `question wait` ("Inline Mode" in `references/orchestrator.md`).
 
 ## Step 6 — Report
 
-Always report, whatever happened: done, failed after recovery, stopped,
-or ended at triage or at the epic. Follow "Reports for the User" in
-`references/report.md` and the parts below it, with `AP report --flow <flow>`.
-Write the report at each end (`FLOW done`), `complete` or `incomplete`. The
-`result` is in `AP flow status --flow <flow>`. An `incomplete` flow has an open
-problem: give its `problems` and `owner_actions`, and correct nothing in the
-draft. A `complete` epic is ready to merge. If a conflict or a failed check then appears between `done` and
-the report, it is work to do, not an open item and not a question: correct it
-first ("End the Flow" in `references/orchestrator.md`).
-The report gives the result and the actions of the user first. Then come the
-decisions made without the user (`without_user`), the problems, the goal with
-what was done, and the open items. A COMPLEX flow adds the "Epic" line and the
-"Stories" table.
-Every flow adds the "Decision models" and "Backlog items added" sections.
+Each end of the flow gives one report: done, failed after recovery, or stopped, also
+at triage or at the epic. The driver makes its text, and the chat shows it as it is.
+On the `REPORT` line of `flow next`, or on a wake line that starts with `autopilot:
+report flow`, follow "The Final Report" in `references/report.md`: run the command that
+the line names, show all reports in full, then mark each flow that they show. Write no
+report by hand. A `FLOW done` or a stopped flow with no `REPORT` line gets no new
+report, but the user can ask for it.
 
-After the report, also of a SIMPLE flow, run `AP mark-reported --flow <flow>`
-and delete the chat wake cron job, when one exists. Stop the flow watcher and
-do not start a new one ("End the Flow" in `references/orchestrator.md`).
+Correct nothing after the end, for a `complete` and for an `incomplete` flow. The final
+request belongs to the owner: the owner merges it and handles a later conflict or a
+failed check. The report names each open problem with the action of the owner.
+
+After the report, delete the chat wake cron job, when one exists. Stop the flow
+watcher and do not start a new one.
 
 ## Rules
 
 - Run no step of the flow in the chat, and start no subagent for it. The
-  conductor does the work. Side work of the user is the one
+  conductor does the work. Judge no question, explain nothing in place of the
+  driver, and correct nothing. Side work of the user is the one
   exception that uses a subagent ("Side Work" in `references/orchestrator.md`).
 - Only the orchestrator talks to the user. Show one question at a time,
   as the last part of the message ("Showing a Question" in

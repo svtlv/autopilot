@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot-run" or "
 argument-hint: "<plan file> [-- extra runner flags such as --tasks-only]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.21.0"
+  version: "2.27.0"
 ---
 
 # Autopilot Run
@@ -12,6 +12,11 @@ metadata:
 Execute an implementation plan with the autonomous plan runner (ralphex) and
 stay with it until it finishes: report progress, surface every error, and
 restart automatically after failures.
+
+This skill is for one run with no flow: the chat that starts the run also recovers it. In
+a flow, the conductor starts each run, and the chat is only a relay
+(`../autopilot/references/orchestrator.md`). For a run of a flow, do no step of this skill:
+the chat finds no cause, changes no plan and no code, and makes no commit.
 
 ## Paths
 
@@ -44,6 +49,11 @@ If the `autopilot` directory is missing, stop and say that this skill needs the 
 When the CLI fails with a Python error (for example a `SyntaxError`
 or a missing standard-library name), tell the user to update Python to the
 latest stable version.
+
+The finder has one more command: `python3 <skill-dir>/../../scripts/find_cli.py plugin`,
+with the same `<skill-dir>`. The setup gate runs it
+("Run the Check" in `preflight.md`). It needs no CLI and looks for none, so `where` stays the
+only CLI lookup.
 
 ## Step 0 — Setup Gate
 
@@ -97,7 +107,7 @@ phases (Codex: no external review), extra flags, and publish (push and
 pull request into the start branch, unless the user asked otherwise in
 the chat). Starting is an outward action (it commits on a branch, may run for
 hours and spends model usage), so ask unless the user already asked to
-start right away, the `autopilot` skill obtained consent, or `decide` is
+start right away, or `decide` is
 0 (below).
 
 **No start question (`decide = 0`).** Run `AP policy`. A `timeout` of 0
@@ -165,8 +175,8 @@ is a blocker of `place`: recommend removing it through setup.
 AP run --plan <plan path> [--new-worktree] [--flow <id>] [--max-restarts N] [-- <extra flags>]
 ```
 
-Pass `--flow` when the `autopilot` skill provides one; otherwise keep the
-`flow` this first run returns and reuse it for every recovery restart. Tell
+Keep the `flow` that this first run returns, and pass it with `--flow` for every
+recovery restart. Tell
 the user it has started, with the session id, and that a line follows for
 every task start and finish, review, commit and problem.
 
@@ -195,7 +205,7 @@ the effort and the `Plan:` line. The table says what to add or do on top.
 | `lost` | The supervisor died. Do what the last lines of `AP next` say: `RESUMED as <id>`: watch that session. `resume:`: run that command. `no resume yet`: ask the user first. `no resume needed`: resume nothing ("After a Kill" in `recovery.md`). |
 | `ACCOUNT CHANGED` | The lines. Then run the command of the `next:` line and watch the new id. Do not run `AP resume` for a session that the driver moves ("After an Account Change" in `control.md`). |
 | `failed` | Show the error in one or two lines, then recover on your own per `recovery.md`: known fix or diagnosis (a read-only subagent may help), log every step, start again with the same `--flow`. Stop only when recovery needs the user or 3 rounds are used. |
-| `review-skipped` / `review-skip-queued` | The external code review was ended (or will be when it starts). One line; note it for the report. |
+| `review-skipped` / `review-skip-queued` | The external code review was ended (or will be when it starts). One line. The final report names the run. |
 | User: "skip the external review" | `AP skip-review <session>` ("External Code Review" in `reviews.md`); before the start, `-- --external-review-tool=none` instead. |
 | `stopped` | Confirm, with tasks done so far, then Step 5. When it names uncommitted ticked work, say so: `AP resume` refuses until the changes are committed or the listed files are discarded. |
 | `done` | Step 5. |
@@ -217,16 +227,14 @@ a new chat, or after any interruption, reattach with `AP next <session>
 ## Step 5 — Final Report
 
 Always, whatever the outcome. Publish first ("Publish" below: push the
-branch, open a pull request against the branch the run started from), then
-follow "Reports for the User" in `report.md` and the parts below it, with
-`AP report --flow <id>`: first the result and
-`owner_actions`, then every decision made without the user (`without_user`),
-the `problems`, and the goal with what was done.
-Explain and summarize the branch changes, plan tasks and their status.
-End with the open items that need the user. Include a link to the plan
-in `completed/` if the runner moved it there.
-Then run `AP mark-reported --flow <flow>` (the supervisor stops waking) and
-delete the chat wake cron job if one was made. Stop the watcher of the run and
+branch, open a pull request against the branch the run started from). Then:
+
+| The run | The report |
+|---|---|
+| With no flow: this chat started it with `AP run` alone | Write it as "A Run with No Flow" in `report.md` says. Include a link to the plan in `completed/` if the runner moved it there. That section also marks the run, so the supervisor stops waking |
+| Of a flow that `flow next` watches | Write none. The driver makes it at the end of the flow ("The Final Report" in `report.md`) |
+
+Delete the chat wake cron job if one was made. Stop the watcher of the run and
 do not start a new one.
 
 ### Publish
@@ -241,10 +249,11 @@ When the run has commits, publish it, whatever the outcome:
    and a stopped run that finished all its work, open a ready request. Each
    other run opens a draft with its `draft_reasons`. The title is the plan
    title. Pass `--title` only for a title that the user names.
-3. Put the result in the report: the link, or `skipped` with its reason. For
-   a draft, add the `draft_reasons`. A failed push or pull request never
-   stops the report. An `error` of `publish` keeps its journal: run the same
-   command again. It does not push or open a request twice.
+3. Tell the user the result: the link, or `skipped` with its reason. For
+   a draft, add the `draft_reasons`. For a run with no flow, put it in the
+   report. A failed push or pull request never stops the report. An `error` of
+   `publish` keeps its journal: run the same command again. It does not push or
+   open a request twice.
 
 A run always opens a pull request, and no config changes this. The user can
 choose otherwise in the chat: "push only" gives `--mode push`, "don't push"
@@ -269,8 +278,8 @@ follows a question. Never use a blocking dialog for a timed question.
 
 - Keep the run supervised by the driver. Never start the runner directly in
   the foreground: it blocks the agent and loses restarts.
-- Never edit repository files while the run is active. Code changes the
-  user asks for, and recovery fixes, happen only after a safe stop
+- Never edit repository files while the run is active. For a run with no flow, code
+  changes the user asks for, and recovery fixes, happen only after a safe stop
   (`--after-task`) or between sessions, on the run's branch, within the
   guardrails of `recovery.md`.
 - Do not hide failures. Every `error`, `restart` and `failed` event reaches

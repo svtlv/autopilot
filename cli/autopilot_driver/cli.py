@@ -4,8 +4,8 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductentry, decidecli, designsession, flowclean, flowdone, guide, resources,
-    runcmd, setupcli, setupcmd, sidecli, waitcli)
+    changecli, common, conductentry, decidecli, designsession, flowclean, flowdone, guide,
+    reportgroup, resources, runcmd, setupcli, setupcmd, sidecli, statustext, updates, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -48,9 +48,9 @@ from .rebuild import cmd_flow_rebuild
 from .steps import cmd_design_worktree
 from .designstart import cmd_design_start
 from .epicmerge import cmd_design_merge
-from .report import cmd_report
 from .supervisor import cmd_supervise
 from .control import cmd_resume, cmd_shim, cmd_stop
+from .reportmodel import cmd_report_end
 from .watchdog import cmd_watchdog_run, cmd_watchdog_status
 from .watchdogjob import cmd_watchdog_ensure, cmd_watchdog_stop
 
@@ -75,11 +75,7 @@ def build_parser(description=None):
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('doctor')
     s.add_argument('--json', action='store_true')
-    s.add_argument('--latest', action='store_true', help='look up latest releases on GitHub')
-    s.add_argument('--updates', action='store_true',
-                   help='report newer releases of the runner and router (looked up once a day)')
-    s.add_argument('--skip-updates', action='store_true',
-                   help='stop offering the releases --updates reports now')
+    updates.add_options(s)
     s.add_argument('--setup', action='store_true', help='run each tool version and login check')
     s.add_argument('--repo-tools', metavar='FILE|-',
                    help='with --setup: the tool list of this repository (JSON, as `tools --list`)')
@@ -90,6 +86,7 @@ def build_parser(description=None):
     decidecli.add_parsers(sub)
     changecli.add_parsers(sub)
     sidecli.add_parsers(sub)
+    statustext.add_parser(sub)
     s = sub.add_parser('plan')
     s.add_argument('--desc', help='what to plan (required unless --flow and --step)')
     s.add_argument('--max-restarts', type=int)
@@ -204,10 +201,7 @@ def build_parser(description=None):
     s = sub.add_parser('timer')
     s.add_argument('seconds', type=int)
     s.set_defaults(fn=cmd_timer)
-    s = sub.add_parser('report')
-    s.add_argument('session', nargs='?')
-    s.add_argument('--flow')
-    s.set_defaults(fn=cmd_report)
+    reportgroup.add_parser(sub)
     s = sub.add_parser('stop')
     s.add_argument('session')
     s.add_argument('--after-task', action='store_true',
@@ -431,8 +425,9 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_flow_next)
     s = flow.add_parser('recover', help='after a kill: one action for each lost session, unfinished '
                                         'operation and lost conductor (it changes nothing, except a '
-                                        'new job for a decision whose old plugin is gone, and the '
-                                        'end of a flow whose conductor the watchdog gave up)')
+                                        'new job for a decision whose old plugin is gone, the end '
+                                        'of a flow whose conductor the watchdog gave up, and the '
+                                        'question of each step that only the user can do)')
     s.add_argument('--flow', required=True)
     s.add_argument('--json', action='store_true', help='the full result instead of text')
     s.set_defaults(fn=cmd_flow_recover)
@@ -462,8 +457,9 @@ def build_parser(description=None):
     s.add_argument('--session', help='the runner session whose prompt this question is')
     s.add_argument('--prompt', type=int, help='the ID of the open prompt of --session')
     s.add_argument('--approve-design', metavar='FILE',
-                   help='the design-review question of this epic file: a yes records its '
-                        'revision as accepted (design start takes only that revision)')
+                   help='the design-review question of this epic file, with its explanation: a '
+                        'yes records its revision as accepted (design start takes only that '
+                        'revision)')
     s.set_defaults(fn=cmd_question_add)
     s = question.add_parser('shown', help='the orchestrator showed the head question: its '
                                           'timer starts')
@@ -573,6 +569,9 @@ def build_parser(description=None):
     s = sub.add_parser('_timer_nudge')
     s.add_argument('id')
     s.set_defaults(fn=cmd_timer_nudge)
+    s = sub.add_parser('_report_end')
+    s.add_argument('flow')
+    s.set_defaults(fn=cmd_report_end)
     s = sub.add_parser('_shim')
     s.add_argument('name')
     s.add_argument('sdir')

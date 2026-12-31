@@ -281,6 +281,8 @@ class Recovery(ViewCase):
                                       f'{(side.STALE_S + 600) // 60} min')
         self.assertIn(f'AP side done --flow {self.flow} --id {sid} --result-file FILE',
                       item['user_step'])
+        [item] = recovertext.repaired_plan(self.flow)['items']  # the chat asks its host: no question
+        self.assertEqual((item['side'], flows.flow_questions(self.flow)), (sid, []))
 
     def test_a_young_running_task_gives_no_item(self):
         sid = self.run_task()

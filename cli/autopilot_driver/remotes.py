@@ -348,3 +348,27 @@ def remote_read(folder, remote, branch, url=None):
 def remote_sha(folder, remote, branch, url=None):
     """The commit of branch where a push to remote goes: '' without such a branch, None on error."""
     return remote_read(folder, remote, branch, url)[0]
+
+
+def only_base_merges(folder, remote, base, since, head):
+    """True when no other work than base on remote came after since: each commit that head has
+    after since is a merge or a commit of base, and a merge of head into base changes no file (a
+    merge commit can hold a change of its own). False also with no base on the remote, and with a
+    Git before 2.38, which has no such trial merge. None when the base cannot be read."""
+    tip, _ = remote_read(folder, remote, base)
+    if not tip:
+        return None if tip is None else False
+    fetch_pushed(folder, remote, base)  # a failure shows below: Git does not have the tip
+    code, out = common.run_quiet(
+        ['git', 'rev-list', '--no-merges', '--max-count=1', head, f'^{since}', f'^{tip}'],
+        cwd=folder, stderr=False)
+    if code != 0:
+        return None
+    if out.strip():
+        return False
+    code, merged = common.run_quiet(['git', 'merge-tree', '--write-tree', '--no-messages', tip,
+                                     head], cwd=folder, timeout=300, stderr=False)
+    if code != 0:  # 1: a conflict; 129: an old Git
+        return False if code in (1, 129) else None
+    code, tree = common.run_quiet(['git', 'rev-parse', f'{tip}^{{tree}}'], cwd=folder, stderr=False)
+    return merged.split()[:1] == tree.split() if code == 0 else None

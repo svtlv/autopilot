@@ -30,24 +30,24 @@ Rules:
   nothing about the work, so it never makes a draft (`flowdone.about_request`).
 - The text of a problem is data. It goes into a code span: the host then makes no mention, no link and
   no closed issue of it. `retry.clean` cuts it and removes each secret.
-- The request holds no local data. `private` writes `<local path>` in place of each absolute path of
-  this computer. The problem of a dirty epic worktree shows fixed words and the number of files
-  only. The local record and the report keep the full values.
+- The request holds no local data. `private` (`localpath`) writes `<local path>` in place of each
+  absolute path of this computer. The problem of a dirty epic worktree shows fixed words and the
+  number of files only. The local record and the report keep the full values.
 - A flow that is stopping or stopped writes nothing.
 
 Layer: it imports `common`, `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `epicstory`,
-`flowdone`, `flows`, `gitlock`, `prhost`, `publishretry`, `retry`, `simplestory` and `steps`.
+`flowdone`, `flows`, `gitlock`, `localpath`, `prhost`, `publishretry`, `retry`, `simplestory` and
+`steps`.
 `flowend` and `conductepic` import it.
 """
 import functools
-import os
-from pathlib import Path
 import re
 import time
 
 from . import (
     common, conductpr, conductprompt, conductpush, conductrec, epicstory, flowdone, flows,
     gitlock, prhost, publishretry, retry, simplestory, steps)
+from .localpath import local_roots, private
 
 START, END = '<!-- autopilot:problems -->', '<!-- /autopilot:problems -->'
 # the part with the empty line after it. A person who edits the text can change the line ends
@@ -58,56 +58,10 @@ NAMES = 5  # the names of checks or files that one problem shows
 FIELD = flowdone.FINAL  # the field of flow.json
 DRAFT, NO_DRAFTS, READY = flowdone.DRAFT, flowdone.NO_DRAFTS, flowdone.READY  # its `state`
 WHAT = 'draft state and the list of problems of the final pull request'
-LOCAL = '<local path>'  # in place of a folder or a file of this computer
 WORKTREE = 'worktree'  # the class of the problem of a dirty epic worktree (`epicdirty.STEP`)
 # the fixed actions of that problem: its own one names the worktree
 COMMIT = 'commit or remove the files in the epic worktree (the report of the flow lists them)'
 UNREAD = 'make git status work in the epic worktree (the report of the flow says where it is)'
-# the starts of an absolute path that need no second `/`: `~/`, `C:\` and `\\server`
-ROOTED = r'~[\\/]|[A-Za-z]:[\\/]|\\\\'
-# a path can stick to a one letter option, such as `-I/opt/inc` or `git -C/work`
-OPTION = r'(?<=(?<![\w\-])-[A-Za-z])'
-# a quoted path can hold spaces
-QUOTED_RE = re.compile(rf'([\'"`])(?:/[^/\n\'"`]+/|{ROOTED})[^\n]*?\1')
-FILE_RE = re.compile(r'(?<=file://)[^\s\'"`]+')  # a `file:` URL names a folder of this computer
-# another path ends at a space or a quote. A URL and a relative path have a name before their first
-# `/`, and the `//` of `://` starts no path. A `>` after a name ends a placeholder (`<flow>/x`), and
-# a `>` after a number or a space is a redirect
-PATH_RE = re.compile(
-    rf'(?:(?<![\w.\-~/\\<}}\]])(?<![A-Za-z_]>)|{OPTION})'
-    rf'(?:(?!(?<=:)//)//?[^\s/\'"`]+/|{ROOTED})[^\s\'"`]*')
-
-
-# the local data ----------------------------------------------------------------------------------
-
-def local_roots(info):
-    """A pattern for each folder of this computer that a text of a problem can name, the longest
-    first: the state folder, the home folder, the repository and each worktree of the flow. It
-    also finds a folder with a space in its name."""
-    found = [common.state_root(), Path.home(), info.get('repo'),
-             (info.get('epic') or {}).get('worktree'), (info.get('run') or {}).get('path'),
-             *(step.get('worktree') for step in (info.get('steps') or {}).values())]
-    forms = {form.rstrip('\\/') for root in found if root
-             for form in (str(root), os.path.realpath(root))}
-    return [re.compile(rf'(?:(?<![\w.\-])|{OPTION})' + r'[\\/]+'.join(map(re.escape, re.split(r'[\\/]+', form)))
-                       + r'(?![\w\-])[^\s\'"`]*', re.IGNORECASE if common.WINDOWS else 0)
-            for form in sorted(forms, key=len, reverse=True)
-            if re.search(r'[\\/]', form)]  # never the root of the file system
-
-
-def hidden(match):
-    """LOCAL for one path; the punctuation after it stays."""
-    found = match[0]
-    return LOCAL + found[len(found.rstrip('.,:;)]}>')):]
-
-
-def private(text, roots):
-    """text with LOCAL in place of each absolute path of this computer. A URL and a relative path
-    stay. roots: `local_roots`."""
-    text = QUOTED_RE.sub(rf'\1{LOCAL}\1', str(text))
-    for pattern in (*roots, FILE_RE, PATH_RE):
-        text = pattern.sub(hidden, text)
-    return text
 
 
 # the marked part ---------------------------------------------------------------------------------
@@ -224,6 +178,8 @@ def clear(flow, folder, host, item, info, keep_draft):
     if why is None:
         with flows.edit_flow(flow) as fresh:
             fresh.pop(FIELD, None)
+            if not item['draft'] or ours and not keep_draft:  # the request is ready now
+                (fresh.get('publish') or {}).pop('stayed_draft', None)
     return why
 
 

@@ -2,9 +2,9 @@
 
 The finder keeps the safety rules of `toolcheck.lookup`: it never starts a file of the checkout. The
 first class runs one table of cases through both lookups. The second class runs the finder as a
-process with a fake `autopilot` in a temporary folder. The class `OlderCli` reads the documents of
-`plugin/skills/`: the finder accepts a CLI older than 1.3.0, so each instruction for a command of
-1.3.0 checks the version first.
+process with a fake `autopilot` in a temporary folder. The classes `OlderCli`, `OlderCliStatus` and
+`OlderCliReport` read the documents of `plugin/skills/`: the finder accepts a CLI older than 1.3.0 or
+1.4.0, so each instruction for a command or an option of one of these versions checks the version first.
 
 Each folder comes from `tempfile.mkdtemp`. The fake CLI is a script with a `#!` line, or an
 `autopilot.cmd` on Windows. No test starts a real CLI of the user: the process of the finder has a
@@ -28,7 +28,7 @@ import autopilot_fence  # noqa: E402,F401  (a temporary home; the mirror and the
 
 ROOT = TESTS.parent
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import toolcheck  # noqa: E402
+from autopilot_driver import toolcheck, updates  # noqa: E402
 
 FINDER = ROOT / 'plugin/scripts/find_cli.py'
 RANGE_FILE = ROOT / 'plugin/scripts/cli-versions.json'
@@ -458,6 +458,102 @@ class Commands(TreeCase):
         _, clauses = find_cli.read_range(str(RANGE_FILE))
         self.assertEqual(find_cli.state_of(version, clauses), 'inside')
 
+class PluginIdentity(TreeCase):
+    """`find_cli.py plugin`: the version and the marketplace of the folder that loaded the finder."""
+
+    def plugin(self, folder, version='2.3.4', manifest='.claude-plugin', text=None):
+        """A copy of the finder in the plugin folder `folder`, with a manifest."""
+        root = self.folder(folder)
+        (root / 'scripts').mkdir(exist_ok=True)
+        (root / 'skills/autopilot').mkdir(parents=True, exist_ok=True)
+        for source in (FINDER, RANGE_FILE):
+            shutil.copyfile(source, root / 'scripts' / source.name)
+        (root / manifest).mkdir(exist_ok=True)
+        (root / manifest / 'plugin.json').write_text(
+            text or f'{{"version": "{version}"}}', encoding='utf-8')
+        return root
+
+    def finder(self, root, *args, path=None):
+        """Run the finder of root as a skill does: from the skill folder, with `../..`."""
+        script = os.path.join(str(root), 'skills', 'autopilot', '..', '..', 'scripts', 'find_cli.py')
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
+                   PATH=path or str(self.other), LOCALAPPDATA=str(self.tmp / 'local'))
+        return subprocess.run([sys.executable, script, *args], cwd=str(self.work), env=env,
+                              capture_output=True, text=True, timeout=60)
+
+    def assert_options(self, done, options):
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, f'{options}\n', ''))
+
+    def test_a_cache_path_gives_the_version_and_the_marketplace(self):
+        for manifest in ('.claude-plugin', '.codex-plugin'):
+            with self.subTest(manifest=manifest):
+                root = self.plugin(f'{manifest[1:]}/plugins/cache/svtlv-cc-stuff/autopilot/2.3.4',
+                                   manifest=manifest)
+                self.assert_options(
+                    self.finder(root, 'plugin'),
+                    '--plugin-version 2.3.4 --plugin-marketplace svtlv-cc-stuff')
+
+    def test_a_checkout_path_gives_the_version_only(self):
+        for folder in ('src/plugin', 'plugins/cache/autopilot/2.3.4',
+                       'plugins/cache/-x/autopilot/2.3.4', 'plugins/cache/m/other/2.3.4'):
+            with self.subTest(folder=folder):
+                self.assert_options(self.finder(self.plugin(folder), 'plugin'),
+                                    '--plugin-version 2.3.4')
+
+    def test_the_loaded_path_names_the_marketplace_and_not_the_real_path(self):
+        root = self.plugin('src/plugin')
+        link = self.folder('plugins/cache/m/autopilot') / '2.3.4'
+        self.link(link, root)
+        self.assert_options(self.finder(link, 'plugin'),
+                            '--plugin-version 2.3.4 --plugin-marketplace m')
+
+    def test_a_bad_manifest_gives_no_option(self):
+        for text in ('{', '[]', '{}', '{"version": 2}', '{"version": "2.3"}',
+                     '{"version": "2.3.4 --x"}'):
+            with self.subTest(text=text):
+                root = self.plugin('plugins/cache/m/autopilot/1', text=text)
+                done = self.finder(root, 'plugin')
+                self.assertEqual((done.returncode, done.stdout), (7, ''))
+                self.assertIn('cannot read the version', done.stderr)
+
+    def test_an_argument_after_plugin_is_a_usage_error(self):
+        done = self.finder(self.plugin('src/plugin'), 'plugin', 'extra')
+        self.assertEqual((done.returncode, done.stdout), (2, ''))
+        self.assertIn('usage', done.stderr)
+
+    def test_the_commands_equal_those_of_the_driver(self):
+        self.assertEqual(find_cli.PLUGIN_COMMANDS, updates.PLUGIN_COMMANDS)
+        self.assertEqual(find_cli.MARKETPLACE_RE.pattern, updates.MARKETPLACE_RE.pattern)
+        for host in updates.PLUGIN_COMMANDS:
+            for market in find_cli.MARKETPLACES:
+                self.assertEqual(find_cli.plugin_commands(host, market),
+                                 updates.plugin_commands(host, market))
+
+    def test_the_message_names_the_commands_of_the_known_marketplace_only(self):
+        message = find_cli.plugin_message('2.0.0', RANGE, 'svtlv-cc-stuff')
+        for host in updates.PLUGIN_COMMANDS:
+            for command in updates.plugin_commands(host, 'svtlv-cc-stuff'):
+                self.assertIn(f'  {command}\n', message)
+        self.assertIn('codex plugin add autopilot@svtlv-cc-stuff', message)
+        self.assertNotIn('svtlv-autopilot', message)
+
+    def test_the_message_with_no_marketplace_names_both_marketplaces(self):
+        message = find_cli.plugin_message('2.0.0', RANGE)
+        for market in ('svtlv-autopilot', 'svtlv-cc-stuff'):
+            for host in updates.PLUGIN_COMMANDS:
+                for command in updates.plugin_commands(host, market):
+                    self.assertIn(f'  {command}\n', message)
+
+    @unittest.skipUnless(POSIX, 'the fake CLI of a narrow PATH is a shell script')
+    def test_where_of_an_installed_copy_names_its_marketplace(self):
+        root = self.plugin('plugins/cache/my-market/autopilot/2.3.4')
+        fake_cli(self.bin, version='autopilot 99.0.0')
+        done = self.finder(root, 'where', path=os.pathsep.join([str(self.bin), *base_folders()]))
+        self.assertEqual((done.returncode, done.stdout), (5, ''))
+        self.assertIn('codex plugin add autopilot@my-market', done.stderr)
+        self.assertNotIn('svtlv-cc-stuff', done.stderr)
+
+
 SKILLS = ROOT / 'plugin/skills'
 # The accepted versions that have no command of 1.3.0.
 OLDER = ('1.1.0', '1.2.0')
@@ -490,6 +586,7 @@ DRIVER_SECTIONS = {
     'The Later Merge': ('flow resume', 'flow cleanup'),
     'The Creation Records': ('flow resume', 'flow rebuild'),
     'The Decision Model': ('flow resume',),
+    'The Report Model': ('flow pause', 'flow resume'),
     'Change Requests': ('flow pause', 'flow resume'),
     'The Clean-up of a Side Worktree': ('flow cleanup',),
     'Code Layout': ('flow pause', 'flow resume', 'flow cleanup', 'flow rebuild'),
@@ -502,7 +599,7 @@ EXCEPTIONS = {
         'flow cleanup': 'a diagram of what the watchdog does itself'},
     ('autopilot/references/recovery.md', 'A CLI Older Than 1.3.0'): {
         'flow rebuild': 'says what the command of an older CLI does not do'},
-    ('autopilot/references/report.md', 'Gather'): {
+    ('autopilot/references/report.md', 'The JSON Form'): {
         'flow resume': 'quotes the action that a driver of 1.3.0 writes'},
     ('autopilot/references/response-times.md', 'Response Times'): {
         'flow resume': 'says what the driver does with the times of a question'},
@@ -554,6 +651,20 @@ def instruction_sections():
     return found
 
 
+def check_version_rule(test, place, body, older):
+    """Each version gate of the section is above each older version, and it has a way to upgrade."""
+    gates = [next(filter(None, m.groups())) for m in GATE.finditer(body)]
+    for version in older:
+        with test.subTest(file=place[0], section=place[1], version=version):
+            test.assertTrue(gates)
+            parsed = find_cli.parse_version(f'autopilot {version}')
+            for gate in gates:
+                clauses = find_cli.parse_range(f'>={gate}')
+                test.assertEqual(find_cli.state_of(parsed, clauses), 'below', gate)
+            test.assertRegex(body, OLDER_BRANCH, 'no words for an older CLI')
+            test.assertIn('install.md', body, 'no upgrade step')
+
+
 class OlderCli(unittest.TestCase):
     """The documents with a CLI that the finder accepts and that is older than 1.3.0."""
 
@@ -566,16 +677,7 @@ class OlderCli(unittest.TestCase):
 
     def test_each_version_rule_covers_the_older_accepted_versions(self):
         for name, title, body, _ in instruction_sections():
-            gates = [next(filter(None, m.groups())) for m in GATE.finditer(body)]
-            for version in OLDER:
-                with self.subTest(file=name, section=title, version=version):
-                    self.assertTrue(gates)
-                    parsed = find_cli.parse_version(f'autopilot {version}')
-                    for gate in gates:
-                        clauses = find_cli.parse_range(f'>={gate}')
-                        self.assertEqual(find_cli.state_of(parsed, clauses), 'below', gate)
-                    self.assertRegex(body, OLDER_BRANCH, 'no words for an older CLI')
-                    self.assertIn('install.md', body, 'no upgrade step')
+            check_version_rule(self, (name, title), body, OLDER)
 
     def test_each_exception_entry_is_used(self):
         used = {(name, title, command) for name, text in documents()
@@ -627,6 +729,205 @@ class OlderCli(unittest.TestCase):
         text = f'## One\n{check}go.\n## Two\n```\n# flow pause\n```\n'
         self.assertEqual([(title, late(body)) for title, body in sections(text) if late(body)],
                          [('Two', ['flow pause'])])
+
+
+# What came with 1.4.0: the command `AP status`, the plugin options of `doctor`, the options `--text`
+# and `--group` of `AP report`, and the option `--group` of `AP mark-reported`. The second form of each
+# command is a row of a command table.
+STATUS = re.compile(r'\bAP\s+status\b|(?<!flow )`status\s+\[?--flow\b'
+                    r'|--plugin-(?:version|host|marketplace)\b')
+REPORT = re.compile(r'(?:\bAP\s+|`)(?:report\b(?:(?!\bAP\b)[^`])*?--(?:text|group)'
+                    r'|mark-reported\b(?:(?!\bAP\b)[^`])*?--group)\b')
+CHECK_14 = (CHECK[0], re.compile(r'\b1\.4\.0\b'))
+OLDER_14 = (*OLDER, '1.3.0')
+STATUS_EXCEPTIONS = {('autopilot/references/driver.md', 'Commands'): REFERENCE}
+REPORT_EXCEPTIONS = {('autopilot/references/driver.md', 'Commands'): REFERENCE}
+
+
+def late_uses(use, body):
+    """The offsets of the instructions that match `use` with no version check before them."""
+    return [m.start() for m in use.finditer(body)
+            if not all(pattern.search(body, 0, m.start()) for pattern in CHECK_14)]
+
+
+def use_sections(use):
+    """{(file, title): body} of each section with an instruction that matches `use`."""
+    return {(name, title): body for name, text in documents()
+            for title, body in sections(text) if use.search(body)}
+
+
+class OlderThan14:
+    """What came with 1.4.0, with a CLI that the finder accepts and that is older.
+
+    use: the pattern of an instruction; exceptions: its sections with no instruction; places: sections
+    that must have one; good and bad: texts for the test of the reader, after a version check and
+    without one."""
+
+    def instructions(self):
+        found = {place: body for place, body in use_sections(self.use).items()
+                 if place not in self.exceptions}
+        for place in self.places:
+            self.assertIn(place, found)
+        return found.items()
+
+    def test_each_instruction_has_its_version_check_before_it(self):
+        late = [' | '.join(place) for place, body in self.instructions() if late_uses(self.use, body)]
+        self.assertEqual(late, [], 'put `AP --version` and 1.4.0 before the command')
+
+    def test_each_version_rule_covers_the_older_accepted_versions(self):
+        for place, body in self.instructions():
+            check_version_rule(self, place, body, OLDER_14)
+
+    def test_each_exception_entry_is_used(self):
+        self.assertEqual(sorted(set(self.exceptions) - set(use_sections(self.use))), [])
+
+    def test_the_reader_finds_a_late_check(self):
+        check = 'Run `AP --version`. With CLI 1.4.0 or newer, '
+        for text in self.bad:
+            with self.subTest(text=text):
+                self.assertEqual(late_uses(self.use, check + text), [])
+                self.assertTrue(late_uses(self.use, f'{text} Then {check}'))
+        for text in self.good:
+            with self.subTest(text=text):
+                self.assertFalse(late_uses(self.use, text))
+
+
+class OlderCliStatus(OlderThan14, unittest.TestCase):
+    """The command `status` and the plugin options of `doctor`."""
+    use, exceptions = STATUS, STATUS_EXCEPTIONS
+    places = (('autopilot/references/monitoring.md', 'The Status of All Stories'),
+              ('autopilot/references/preflight.md', 'Run the Check'),
+              ('autopilot/references/preflight.md', 'The Skip Command'),
+              ('autopilot-setup/SKILL.md', 'Stage 1 — Check'))
+    bad = ('run `AP status`.', 'run `AP\n  status --flow F`.', '| `status [--flow ID]` | the status |',
+           'run `AP doctor --plugin-version x`.', 'run `AP doctor --plugin-host x`.',
+           'run `AP doctor --plugin-marketplace x`.')
+    good = ('Run `AP flow status --flow F`.', 'Run `claude --plugin-dir ./plugin`.')
+
+
+class OlderCliReport(OlderThan14, unittest.TestCase):
+    """The options `--text` and `--group` of the command `report`, and `--group` of `mark-reported`.
+    The JSON form of the report and the mark of one flow are older."""
+    use, exceptions = REPORT, REPORT_EXCEPTIONS
+    places = (('autopilot/references/report.md', 'The Final Report'),)
+    bad = ('run `AP report --flow F --text`.', 'run `AP report --flow F\n  --group`.',
+           '| `report [SESSION] [--flow ID] [--text \\| --group]` | the report |',
+           'run `AP mark-reported --flow F --group`.', 'run `AP mark-reported --flow F\n  --group`.')
+    good = ('Run `AP report --flow F`.', 'Run `AP report --flow F`, then `AP log S --text T`.',
+            '```\nAP report --flow F\nAP log S --text T\n```', 'Run `AP mark-reported --flow F`.',
+            'Run `AP mark-reported --flow F`. The option `--group` is for more flows.')
+
+    def test_one_section_gives_the_command(self):
+        """The other documents link to it, so the check of the version is in one place."""
+        self.assertEqual([place for place, _ in self.instructions()], list(self.places))
+
+    def test_a_report_and_its_mark_have_the_same_flows(self):
+        """A group report with the mark of one flow would give each other report a second time."""
+        body = section_of(*self.places[0])
+        for report, mark in (('--text', ''), ('--group', ' --group')):
+            self.assertIn(f'| `AP report --flow <flow> {report}` | '
+                          f'`AP mark-reported --flow <flow>{mark}` |', body)
+
+
+def section_of(name, title):
+    """The body of one section of a document, with each run of spaces and line breaks as one."""
+    body = dict(sections((SKILLS / name).read_text(encoding='utf-8')))[title]
+    return ' '.join(body.split())
+
+
+PREFLIGHT = 'autopilot/references/preflight.md'
+INSTALL_DOC = 'autopilot-setup/references/install.md'
+PLUGIN_FLAGS = ('--plugin-version', '--plugin-host', '--plugin-marketplace')
+
+
+class UpdateOffer(unittest.TestCase):
+    """The text that tells a skill how to offer and run an update of the CLI and of the plugin."""
+
+    def assert_all(self, body, *texts):
+        for text in texts:
+            with self.subTest(text=text):
+                self.assertIn(text, body)
+
+    def test_each_skill_permits_the_plugin_command_of_the_finder(self):
+        for path in sorted(SKILLS.glob('*/SKILL.md')):
+            with self.subTest(skill=path.parent.name):
+                body = ' '.join(path.read_text(encoding='utf-8').split())
+                self.assert_all(body, '<skill-dir>/../../scripts/find_cli.py plugin',
+                                '`where` stays the only CLI lookup')
+
+    def test_the_update_section_has_the_cli_step_of_each_via(self):
+        for place in ((PREFLIGHT, 'The Upgrade Steps'),
+                      (INSTALL_DOC, 'Updates of Autopilot and Its Plugin')):
+            with self.subTest(file=place[0]):
+                self.assert_all(section_of(*place), '| `brew` | Check the version of the cask',
+                                '| `script` | Run the installer of the system again',
+                                '| null')
+
+    def test_an_install_script_gets_the_accepted_version(self):
+        body = section_of(INSTALL_DOC, 'Updates of Autopilot and Its Plugin')
+        self.assert_all(body, 'install.sh | AUTOPILOT_VERSION=<latest> sh',
+                        "$env:AUTOPILOT_VERSION='<latest>'; irm")
+        # the pin must not stay in the session: a later installer run would read it
+        self.assert_all(body, '$oldPin = $env:AUTOPILOT_VERSION',
+                        'finally { $env:AUTOPILOT_VERSION = $oldPin }')
+        self.assert_all(section_of(PREFLIGHT, 'The Upgrade Steps'),
+                        'the accepted `latest` as `AUTOPILOT_VERSION`')
+
+    def test_brew_checks_the_version_of_the_cask_before_the_upgrade(self):
+        body = section_of(INSTALL_DOC, 'Updates of Autopilot and Its Plugin')
+        check = body.index('brew update && brew info --cask autopilot')
+        upgrade = body.index('HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --cask autopilot')
+        self.assertLess(check, upgrade)
+        self.assert_all(body[upgrade:], 'When the major number differs, do not upgrade yet',
+                        '"A New Major Version"')
+
+    def test_a_skip_that_is_not_saved_is_told(self):
+        self.assert_all(section_of(PREFLIGHT, 'The Skip Command'), '`updates_skip_error`',
+                        'the skip is not saved')
+
+    def test_the_update_section_has_the_plugin_commands_of_each_host(self):
+        body = section_of(PREFLIGHT, 'The Upgrade Steps')
+        for host in updates.PLUGIN_COMMANDS:
+            self.assert_all(body, *(f'`{c.format("<M>")}`' for c in updates.PLUGIN_COMMANDS[host]))
+
+    def test_the_install_document_has_the_commands_of_both_marketplaces(self):
+        body = section_of(INSTALL_DOC, 'Updates of Autopilot and Its Plugin')
+        for market in find_cli.MARKETPLACES:
+            for host in updates.PLUGIN_COMMANDS:
+                self.assert_all(body, *(f'`{c}`' for c in updates.plugin_commands(host, market)))
+
+    def test_a_running_session_makes_continue_the_recommendation(self):
+        self.assert_all(section_of(PREFLIGHT, 'An Update'),
+                        'Recommend **Continue** instead when `active_sessions_all` is not empty',
+                        'with an older CLI: `active_sessions`')
+
+    def test_a_new_major_version_of_the_cli_needs_the_plugin_and_a_new_session(self):
+        self.assert_all(section_of(PREFLIGHT, 'A New Major Version'), '`new_major`',
+                        'upgrade both or', 'do not offer it',
+                        'user to start a new session')
+
+    def test_a_plugin_update_needs_a_new_session_and_is_offered_one_time(self):
+        self.assert_all(section_of(PREFLIGHT, 'The Upgrade Steps'), 'a new session loads it',
+                        'do not offer the plugin again in this conversation')
+
+    def test_the_skip_command_has_the_plugin_options_of_the_check(self):
+        body = dict(sections((SKILLS / PREFLIGHT).read_text(encoding='utf-8')))['The Skip Command']
+        command = next(line for line in body.splitlines() if line.startswith('AP doctor'))
+        self.assert_all(command, '--skip-updates <tool>=<latest>', *PLUGIN_FLAGS)
+
+    def test_the_first_check_of_setup_has_the_plugin_options(self):
+        body = section_of('autopilot-setup/SKILL.md', 'Stage 1 — Check')
+        command = re.search(r'`(AP doctor [^`]*)`', body).group(1)
+        self.assert_all(command, '--latest', *PLUGIN_FLAGS)
+
+    def test_setup_keeps_the_accepted_updates_and_the_present_model_choice(self):
+        self.assert_all(section_of('autopilot-setup/SKILL.md', 'Stage 1 — Check'),
+                        'keep the accepted `updates` entries for Stage 3',
+                        'does not replace them and adds none')
+        self.assert_all(section_of('autopilot-setup/SKILL.md', 'Stage 3 — Tools'),
+                        'use `models` of the Stage 1 check',
+                        'run `AP setup check --json` without `--models`',
+                        'the CLI before the plugin', 'did not change')
 
 
 if __name__ == '__main__':

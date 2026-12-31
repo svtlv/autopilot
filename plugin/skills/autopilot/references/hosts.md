@@ -162,6 +162,7 @@ Each feature of a long run works without a tool of one host:
 | Start of a dead conductor ("Recover the Flow" in `orchestrator.md`) | The watchdog starts it again. The chat starts no subagent | The same | The same. It needs no chat and no host tool. `flow recover` also gives the user one command to start it: `AP flow conduct --flow <flow>` |
 | A decision of the flow ("The Decision Model" above) | The driver starts `claude -p` or `codex exec` | The same | The same CLI of the executor |
 | Grouped updates of `flow next` | `flow next` in the background | Poll the same process | `flow next` in short chunks. The driver groups in each case |
+| Explanation of the final report ("The Report Model" in `driver.md`) | With `executor = claude`, the driver starts `claude -p` with no tools. With `executor = codex`, no model starts and the report has no explanation | The same: the executor of the repository decides, not the host of the chat | The same |
 | Pause on an expired login ("Expired Login" in `orchestrator.md`) | Relay the question; the user runs `claude auth login` | The same; the user runs `codex login` | The same. The script sends a desktop notification on macOS and Linux |
 | Long waits | "Long Waits of the Chat" | The same table | The same table |
 | Wait of a run for the network ("Sleep and Network Loss" in `recovery.md`) | The supervisor waits for the API of the CLI that runs the work | The same, also for the API of Codex | The same. It needs no chat, no host tool and no Orca |
@@ -184,15 +185,16 @@ AP question shown <qid> --nudge ─► push notification ─► (Claude Code) ba
 the last part of the last message. The turn ends right after it.
 
 1. Run `AP question shown <qid> --nudge`. Add `--notify` when the host has
-   no push tool. The timer starts and the driver prints the final `text`.
+   no push tool. The timer starts and the driver prints the final `text`. When the
+   host cuts a long output, read the rest first.
 2. Send a push notification for each shown question and each re-post:
    `PushNotification` or the host's equal. Without such a tool, `--notify`
    in step 1 did it. A timed question that is not in the queue (an agent
    timer) uses `AP notify --text T`.
 3. Claude Code: start `AP flow next --flow <flow>` in the background
    ("Waking the chat after a question" below).
-4. Write the `text` as the last part of the last message, after every tool
-   call. Nothing follows it: no tool call, no other sentence, no second
+4. Write the full `text`, unchanged, as the last part of the last message, after
+   every tool call. Nothing follows it: no tool call, no other sentence, no second
    question. End the turn at once.
 
 Rules:
@@ -210,11 +212,11 @@ Rules:
 - Show every head that `flow next` gives, also a `REPLAY`. A head that was
   never shown comes back with `NOT SHOWN`. A head with no reply comes back
   once with `REPOST`.
-- Never answer a shown or critical question `--by agent` without showing it.
+- Never answer a queue question `--by agent` without showing it.
   One exception: a pure duplicate that the latest message of the user
   already answers. Then give the reason with `--reason`, so the log keeps it.
-  The driver warns when an agent answers a critical question that was never
-  shown.
+  The driver warns when an agent answers a critical question or a draft that
+  was never shown.
 - Read the reply with `AP question answer <qid> --reply "<reply>"`. A
   reply that is not an option, a number or a known word comes back with
   `understood: false` and the form again. Ask once more.
@@ -269,8 +271,8 @@ a Markdown file. Include the file path and any arguments the task needs.
 
 If the host has no matching skill, use the applicable Autopilot reference.
 For an explanation and summary, write the compact report below. The
-conductor uses this format for plan and epic explanations it writes without
-a model ("Reports for the User" in `report.md`).
+conductor writes its plan and epic explanations with no model, and each one
+holds the full text for the user ("Reports for the User" in `report.md`).
 
    ````markdown
    # <plain title>

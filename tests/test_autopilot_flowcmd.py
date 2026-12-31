@@ -226,12 +226,23 @@ class Claims(FlowRepo):
         self.assertEqual(out['ended_claims'], ['driver'])
         self.assertEqual(out['state'], 'stopped')
 
+    def test_a_stopped_flow_saves_its_commit_count_for_the_report(self):
+        git(self.repo, 'checkout', '-qb', 'epic/users')
+        git(self.repo, 'commit', '-qm', 'work', '--allow-empty')
+        self.edit_flow_json(self.flow, state='stopping', kind='complex', base_branch=self.branch,
+                            epic={'branch': 'epic/users'})
+        self.assertEqual(flowcmd.settle_stop(self.flow)['state'], 'stopped')
+        saved = self.flow_json(self.flow)['report_git']
+        self.assertEqual((saved['branch'], saved['base'], saved['commits']),
+                         ('epic/users', self.branch, 1))
+
     def test_a_stopping_flow_keeps_its_claim_while_a_session_is_live(self):
         flows.claim(self.flow, 'driver', 'run')
         self.edit_flow_json(self.flow, state='stopping')
         with unittest.mock.patch.object(flowcmd, 'live_steps', return_value={None}):
             out = flowcmd.settle_stop(self.flow)
         self.assertEqual((out['ended_claims'], out['state']), ([], 'stopping'))
+        self.assertNotIn('report_git', self.flow_json(self.flow))
         self.assertEqual(self.flow_json(self.flow)['workers']['driver']['state'], 'active')
 
 

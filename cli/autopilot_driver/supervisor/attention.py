@@ -3,7 +3,8 @@ import time
 
 from .. import decidelaunch, grouped, idlewake, termlease, wakeplan
 from ..common import (
-    LINGER_S, now, read_json, WAKE_AFTER_S, WAKE_CHECK_S, WAKE_EVENTS, WAKE_EVERY_S, write_json)
+    LINGER_S, now, read_dict, read_json, WAKE_AFTER_S, WAKE_CHECK_S, WAKE_EVENTS, WAKE_EVERY_S,
+    write_json)
 from ..wake import deliver, wake_mode
 from ..watch import events_since, watch_status
 from ..flows import DONE, load_flow
@@ -23,9 +24,9 @@ class AttentionMixin:
         For a session of a flow with flow.json, only the flow watcher lease (`flow next`) counts
         as a watching chat (watch_status); a worker lease does not. Its routine events wake no
         chat: `flow next` holds them (grouped). A done flow needs no chat, nor does a decision
-        model (decidelaunch): the driver reads its result.
+        model or a report model (decidelaunch): the driver reads its result.
         """
-        if decidelaunch.is_decide(self.meta):
+        if decidelaunch.is_model(self.meta):
             return None
         if (load_flow(self.meta.get('flow')) or {}).get('state') == DONE:
             return None
@@ -140,7 +141,7 @@ class AttentionMixin:
         for d in root.iterdir():
             if not d.is_dir() or d.name <= self.sdir.name:
                 continue
-            meta = read_json(d / 'session.json', {}) or {}
+            meta = read_dict(d / 'session.json')
             if meta.get('flow') == flow and same_step(meta.get('step')) == step:
                 return True
         return False

@@ -25,6 +25,7 @@ for the integration worktree. Two story worktrees with one merge head have two s
 | Integration | A story merge (`story`) | save, abort: its journal runs the merge again |
 | Integration | `base`, and the fix cycle can continue | keep: the story merge waits |
 | Integration | `base` with no attempt left, or `other` | save, abort |
+| Integration | each kind, and a push of the user ended the cause of the fix cycle | save, abort: the driver takes the push (`epicsync.take_push`) |
 
 Rules:
 - A save holds each path whose index entry differs from HEAD, each resolved conflict (also one that

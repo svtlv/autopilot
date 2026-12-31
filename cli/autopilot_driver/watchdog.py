@@ -7,14 +7,13 @@ It is a plain process. It calls no model and spends no tokens: a check reads fil
     restart          a lost session that is allowed, or a resume that a kill left open
     wait             a lost session whose usage limit has not reset
     skip             nothing to do now, and why
-    needs the user   a lost session that the watchdog must not touch: its folder or its branch
-                     is gone, or the folder is on another branch
+    needs the user   a lost session with no folder or branch, or with its folder on another branch
 
 `check` does it for all sessions, then the start of each lost conductor of a flow (`conductwatch`),
-then the two wake passes of the flows: the wake-up of a chat after a usage limit (`wakeplan`), and
-of a flow that no chat watches (`idlewake`). Last comes the look for a later merge of the final
-request of each `done` flow (`cleanwatch`). A restart is the child `AP resume <session> --by
-watchdog`. It ends as one of these:
+then the three wake passes of the flows: the wake-up of a chat after a usage limit (`wakeplan`), and
+of a flow that no chat watches (`idlewake`), and the report line of one that ended (`reportline`).
+Last comes the look for a later merge of the final request of each `done` flow (`cleanwatch`). A
+restart is the child `AP resume <session> --by watchdog`. It ends as one of these:
 
     restarted        another session goes on
     retry            a lock was busy, or the child crashed: the next check tries again
@@ -36,11 +35,12 @@ import time
 import traceback
 
 from . import (
-    account, chataccount, cleanwatch, common, conductwatch, decidelaunch, decidelegacy, guard,
-    hostenv, idlewake, termlease, wakeplan, watchdogjob)
+    account, chataccount, cleanwatch, common, conductwatch, decidelaunch, decidelegacy,
+    flowrules, guard, hostenv, idlewake, reportline, termlease, wakeplan, watchdogjob)
 from .events import current_run
 from .flowdone import flow_finished
 from .flows import HELD_STATES, load_flow, QUIET_STATES, step_id
+from .limits import session_wait, usage_since
 from .sessions import ENDED, launched, session_lost
 from .wake import deliver, wake_mode
 
@@ -64,8 +64,7 @@ GONE = 'the state folder is gone'
 LOCK_LOST = 'lock lost'  # no end: it takes the lock again
 
 Session = collections.namedtuple('Session', 'id dir meta st guard')
-# work: the watchdog stays alive for this session
-Decision = collections.namedtuple('Decision', 'action reason work')
+Decision = collections.namedtuple('Decision', 'action reason work')  # work: the watchdog stays alive for this session
 
 
 def load_sessions():
@@ -106,7 +105,7 @@ def decide(s, everyone, t):
     if problem:
         return Decision(USER, problem, False)
     # a decision model has no ralphex usage limit
-    if not decidelaunch.is_decide(s.meta) and starts_runner(s) and t < limit_end(s):
+    if not decidelaunch.is_decide(s.meta) and starts_runner(s) and t < limit_end(s, t):
         return Decision(WAIT, 'its usage limit has not reset', True)
     return Decision(RESTART, f'its resume as {resuming} is not finished' if resuming
                     else 'its supervisor is lost', True)
@@ -132,12 +131,20 @@ def starts_runner(s):
     return not (reserved and launched(reserved))
 
 
-def limit_end(s):
+def limit_end(s, t):
     """When a restart may start the runner of s: 0 for now, also when its chat changed the account
-    and the restart takes it to one with no such limit."""
+    and the restart takes it to one with no such limit, when the user dropped the external review
+    that the limit holds, or when the reset comes after the end of `usage_wait`. In the last case,
+    the new supervisor skips the review or fails the run at once."""
+    if flowrules.review_dropped(s.meta, s.st):
+        return 0  # the new supervisor ends the review (supervisor/limits.py)
     limit = s.st.get('limit') or {}
     target = chataccount.resume_account(s.dir, s.meta, chataccount.switch_data(s.dir))
-    if not limit.get('resets_at') or account.leaves_limit(limit, s.meta.get('account'), target):
+    if (not limit.get('resets_at') or limit.get('reset_open')
+            or account.leaves_limit(limit, s.meta.get('account'), target)):
+        return 0
+    since = usage_since(s.st) or t  # no loss on record: the supervisor notes it now
+    if limit['resets_at'] > since + session_wait(s.meta, 'usage'):
         return 0
     return limit['resets_at'] + LIMIT_MARGIN_S
 
@@ -159,8 +166,9 @@ def not_allowed(s, everyone, resuming=None):
     """Why the lost session s gets no restart (rules 2 to 7), or None.
 
     resuming: the session that its open resume journal reserved. That session, and each one
-    that resumes it, does not count as newer: the restart finishes the journal.
-    """
+    that resumes it, does not count as newer: the restart finishes the journal."""
+    if decidelaunch.is_report(s.meta):  # here, so the hooks name no lost one (`watch.after_loss`)
+        return decidelaunch.ONE_START
     if stop_request(s.dir):
         return 'its inbox holds a stop request'
     own = guard.chain(resuming, {sid: o.meta for sid, o in everyone.items()}) if resuming else ()
@@ -239,7 +247,8 @@ def check(t=None):
         found[flow] = Decision(*outcome)
     for flow, outcome in idlewake.watch_pass(t, everyone.values()).items():
         found.setdefault(flow, Decision(*outcome))
-    for name, outcome in cleanwatch.watch_pass(t).items():  # last: its children can take minutes
+    for name, outcome in [*reportline.watch_pass(t, everyone.values()).items(),
+                          *cleanwatch.watch_pass(t).items()]:  # last: its children can take minutes
         found[name] = Decision(*outcome)
     return found
 
@@ -515,6 +524,7 @@ def new_work(t, failed):
     return conductwatch.has_work(failed) \
         or wakeplan.has_work(t, everyone.values(), flow_finished, failed) \
         or idlewake.has_work(t, everyone.values(), failed) \
+        or reportline.has_work(t, failed) \
         or cleanwatch.has_work(failed)
 
 

@@ -14,7 +14,7 @@ from . import (
     account, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog, resumematch,
     retry, uncommitted)
 from .common import (
-    die, emit, log_decision, now, read_json, ROUTER, SCRIPT,
+    die, emit, log_decision, now, read_dict, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
 from .findcli import find_cli
 from .timing import load_policy
@@ -78,7 +78,7 @@ def list_sessions(repo=None, all_repos=False):
     if not root.exists():
         return out
     for d in sorted(root.iterdir(), reverse=True):
-        meta = read_json(d / 'session.json')
+        meta = read_dict(d / 'session.json')
         if not meta or (not all_repos and repo and not in_repo(meta, repo)):
             continue
         st = read_json(d / 'state.json', {})
@@ -343,8 +343,9 @@ def halted_source(source, info):
 
 
 def limit_run(info, source):
-    """True when source is the run that the rule `skip-review` of its story started again, or a
-    resume of it: its flags hold `NO_REVIEW` that the driver added."""
+    """True when source is the run that the rule `skip-review` of its story started again (the
+    conductor of an older CLI), or a resume of it: its flags hold `NO_REVIEW` that the driver
+    added."""
     rec, metas = conductrec.read(info['flow']) or {}, guard.session_metas()
     return any(source in guard.chain(story['limit_rule'], metas)
                for story in (rec.get('stories') or {}).values()
@@ -452,9 +453,9 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
     session.json is the last file of the folder, written before the supervisor starts: a
     folder without it is a launch that a kill stopped early, and nothing reads it. With
     restore_from in extra (a resume), the runner command is the one of that session. A session
-    of kind decide (decidelaunch) starts a decision model and no ralphex runner.
+    of kind decide or report (decidelaunch) starts one model and no ralphex runner.
     """
-    chosen = decidelaunch.command(kind, extra, cli_args)  # a decision model: no ralphex runner
+    chosen = decidelaunch.command(kind, extra, cli_args)  # one model: no ralphex runner
     extra = decidelaunch.prepare(extra) if chosen else extra
     cli = None if chosen else require_tools(cli_args)
     repo = common.git_root()

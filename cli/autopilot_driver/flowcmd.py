@@ -32,10 +32,10 @@ from . import common
 from .common import log_decision, now, one_line
 from . import (
     changeapply, changeresume, changes, chataccount, conductheal, conductlaunch, conductrec,
-    design, endpass, epicstage, flowdone, flowreopen, gate, guard, journal, questions, side,
-    simplestory, steps, waiting, watchdogjob)
+    design, endpass, epicstage, flowdone, flowreopen, gate, guard, journal, questions, reportgit,
+    reportmodel, side, simplestory, steps, waiting, watchdogjob)
 from .control import stop_session
-from .decidelaunch import is_decide
+from .decidelaunch import is_model
 from .flowclean import clean_flow, tidy
 from .flowhalt import halt_time, RESUMING, set_halt
 from .flows import (
@@ -139,14 +139,14 @@ def live_steps(flow):
 
 
 def halt_ids(flow):
-    """The ids of the live runner sessions of the flow, with no decision model: what a stop or a
-    pause ends."""
-    return [s['session'] for s in flow_sessions(flow) if s['alive'] and not is_decide(s['kind'])]
+    """The ids of the live runner sessions of the flow, with no decision model and no report model:
+    what a stop or a pause ends."""
+    return [s['session'] for s in flow_sessions(flow) if s['alive'] and not is_model(s['kind'])]
 
 
 def model_ids(flow):
-    """The ids of the live decision model sessions of the flow: what `flow stop` ends too."""
-    return [s['session'] for s in flow_sessions(flow) if s['alive'] and is_decide(s['kind'])]
+    """The ids of the live decision and report models of the flow: what `flow stop` ends too."""
+    return [s['session'] for s in flow_sessions(flow) if s['alive'] and is_model(s['kind'])]
 
 
 def batch_runs(info):
@@ -282,7 +282,8 @@ def settle_stop(flow):
     if not info or info.get('state') != 'stopping':
         return None
     halted = halt_time(info)
-    owed = bool(live_steps(flow)) or refuse_changes(flow)
+    # first: it stops a report model with a dead supervisor too, which is no live session
+    owed = not reportmodel.halt(flow) or bool(live_steps(flow)) or refuse_changes(flow)
     ended, cancelled = [], []
     with queue_lock(flow):
         with idle_git_lock(flow) as idle:
@@ -313,8 +314,10 @@ def settle_stop(flow):
                 if done:
                     info['state'] = 'stopped'
                     info.setdefault('stop', {})['stopped'] = now()
+                    flowdone.owe_line(info)
     if done:
         flow_note(flow, 'the flow stopped', 'flow stop: no worker and no runner session is left')
+        reportgit.save(flow)  # for the final report: a later merge can erase the count
     return {'ended_claims': ended, 'cancelled': cancelled,
             'state': 'stopped' if done else 'stopping'}
 
@@ -384,6 +387,7 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
         conductrec.save_point(flow)  # before the new state too, as in `pause_flow`
         info['state'] = 'stopping'
         info['stop'] = {'after_task': bool(after_task), 'by': by, 'reason': reason, 't': now()}
+        info.pop('reported', None)  # that report was of the pause, or of work before this stop
         reopened = info.get('reopened')  # `flow resume` writes a new one
         halted = halt_time(info)
     conductrec.save_point(flow)
@@ -511,6 +515,7 @@ def cmd_flow_cleanup(args):
 
 def finish_flow(flow):
     """`flow done`: the end, then the clean-up of the merged work."""
+    reportmodel.end_by_hand(flow)
     out = flowdone.done_by_hand(flow)
     tidy(flow)
     return out

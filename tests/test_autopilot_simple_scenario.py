@@ -336,12 +336,14 @@ class ScenarioCase(EndToEnd):
                 for c in self.gh() if c[:2] == ['pr', 'create']]
 
     def assert_explains(self, q, n, *texts):
-        """The details file of the implement question is the built-in explanation of round n."""
+        """The details file of the implement question is the full explanation of round n."""
         path = simpleexplain.explain_path(self.flow, n)
         self.assertEqual(q['details_file'], str(path.resolve()))
         text = path.read_text(encoding='utf-8')
-        self.assertTrue(text.startswith(f'# Add the cache\n\n{GOAL}\n'), text)
-        for part in ('## Summary', '## Explanation', '| the store | `src/cache.py` | 2 |', *texts):
+        self.assertTrue(text.startswith('# Add the cache\n\n## Summary\n'), text)
+        for part in (f'\n## Overview\n\n{GOAL}\n\n## Context\n',
+                     ') — the store\n\n**Files:**\n- Create: `src/cache.py`\n\n- [ ] add the ',
+                     *texts):
             with self.subTest(explanation=part):
                 self.assertIn(part, text)
 
@@ -435,7 +437,8 @@ class ToTheRequest(ScenarioCase):
         self.assertEqual([(e['text'], e['reason']) for e in self.log(trivial=True)], [
             ('Which cache backend? → In-memory, local', 'trivial: no new service')])
         # the table of the decisions has what nobody asked the user
-        self.assert_explains(q, 1, '| Which cache backend? → In-memory, local | agent |')
+        self.assert_explains(q, 1, '| Which cache backend? → In-memory, local | not given | '
+                                   'trivial: no new service | agent |')
         self.choose(q, WORKTREE)
         self.assert_published('worktree')
         [plan], [run] = self.runs()
@@ -500,7 +503,8 @@ class BeforeTheRun(ScenarioCase):
         self.assertIn(WISH, call['job'])
         self.assertEqual(self.decisions(), [('plan-change', 'settled', 'fixed', ['rule'])])
         self.assertNotIn('the guide', Path(first['details_file']).read_text(encoding='utf-8'))
-        self.assert_explains(second, 2, '| the guide | — | 2 |')
+        self.assert_explains(second, 2, '- **1 part changed** since the last explanation.',
+                             '**Task 2: the guide** (new)')
         self.assertEqual(self.runs(), ([], []))  # no run before the second answer
         self.choose(second, WORKTREE)
         self.assert_published('worktree', tasks=2)

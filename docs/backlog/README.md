@@ -59,8 +59,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 - [Keep the names of local files out of the "Draft because" section](20261225-autopilot-draft-reasons-name-local-files.md) (P3).
   A publish of a stopped run writes the names of files that are not committed into the request body.
-- [Go on with a Claude review when Codex resets after `usage_wait`](20261225-autopilot-review-with-claude-when-codex-is-limited.md) (P2).
-  Without the rule `skip-review`, a weekly Codex limit stops a run with a question.
 - [Stop the publish of a SIMPLE run from writing in a paused flow](20261227-autopilot-simple-publish-writes-in-a-paused-flow.md) (P3).
   A conductor that read the flow as `active` can push after the flow became `paused`.
 - [Keep the timers of the other questions when the first one has no end](20261227-autopilot-question-with-no-end-holds-the-queue.md) (P2).
@@ -75,22 +73,30 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Side work that is merged only into this branch stays, and the report calls it not merged.
 - [Give a correct step for side work that is merged into a run branch that the driver never pushed](20261228-autopilot-side-work-in-an-unpushed-run-branch.md) (P3).
   With the publish choice `off`, the side work stays, and the report asks for a merge that is done.
-- [Read a newer final request that the owner merged](20261228-autopilot-newer-merged-final-request-is-not-read.md) (P3).
-  The gate repeats its question when the owner merged the new request before `Try again`.
 - [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
   The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.
 - [Count the ticks of a plan that a later commit removed in `flow rebuild`](20261228-autopilot-rebuild-misses-a-committed-plan-removal.md) (P3).
   A committed removal of a ticked plan makes the story `planning`, so finished work can run again.
 - [Stop `flow rebuild` when a Git check of a story branch gives no answer](20261228-autopilot-rebuild-reads-a-git-timeout-as-no-branch.md) (P3).
   A Git command that runs past its time limit reads as "no branch", so a story with work stays `queued`.
+- [Apply a shorter usage_wait to a live sleep for each limit](20261229-autopilot-shorter-usage-wait-and-a-live-limit-sleep.md) (P3).
+  A live supervisor sleeps until the reset, but a lost one fails at once.
 - [Remove the report row of a kept branch that the owner deleted by hand](20261229-autopilot-report-row-stays-after-a-manual-delete.md) (P3).
   The clean-up saves no removal by hand, so the report still asks the owner to remove the branch.
 - [Remove an empty worktree folder that comes back after its removal](20261229-autopilot-folder-made-again-after-a-removal.md) (P3).
   The clean-up does not look again at finished work, so an empty folder that is made again stays.
-- [Let autopilot do all the work of a flow, so the chat only runs commands and shows text](20261229-autopilot-chat-is-only-a-relay.md) (P1).
-  After `done`, the chat still corrects conflicts, writes the final report and skips a limited Codex review.
 - [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
   Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
+- [Keep no session `running` after its output reader ends](20261229-autopilot-output-reader-ends-on-a-state-write.md) (P2).
+  A state change during a save ends the reader thread or the whole session, so a story waits with no question or is blocked.
+- [Keep the create with no answer of a SIMPLE publish until the host shows it](20261230-autopilot-simple-publish-create-with-no-answer.md) (P2).
+  Its journal ends with no request, and the host can open one later.
+- [Check the launch of the report model with a real Claude Code](20261231-autopilot-report-model-real-claude-check.md) (P2).
+  Only a fake `claude` ran with the flags, and the help text permits built-in MCP servers and plugins.
+- [Run one real epic with a chat at a low reasoning effort](20261231-autopilot-relay-real-chat-check.md) (P2).
+  Only a test acted as the chat. The owner does this check after the release of CLI 1.4.0.
+- [Keep the files of another flow in the checkout when a flow moves its own files](20261231-autopilot-parallel-flows-move-files.md) (P2).
+  `design start` of an epic also takes the plan of a SIMPLE flow that waits in the same checkout, and its run cannot start.
 
 ## Later (`worth: later`)
 
@@ -105,7 +111,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 40. [Simplify the agent rule and the setup lines of doctor](20261208-autopilot-simplify-setup-checks.md) (P3).
 41. [Give a run with no flow the Orca chat target](20261208-autopilot-standalone-run-no-orca-chat.md) (P3).
 42. [Wake the chat for a question that it never showed](20261209-autopilot-question-never-shown-no-wake-up.md) (P3).
-43. [Wake the chat for a done flow with no final report](20261209-autopilot-done-flow-report-no-wake-up.md) (P3).
 44. [Send the idle wake line when the network check is wrong](20261209-autopilot-idle-wake-wrong-network-check.md) (P3).
 45. [Arm a wake-up for a limit that gives its reset only as text](20261208-autopilot-text-reset-gets-no-wake-up.md) (P3).
 46. [Cancel the login question when the watchdog gives up on a paused run](20261208-autopilot-login-question-after-watchdog-gives-up.md) (P3).
@@ -139,8 +144,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The question stays open until the flow ends, and its answer has no effect.
 64. [Let a stop answer to a question of a change request stop the flow](20261224-autopilot-change-batch-ignores-a-stop-answer.md) (P3).
     The batch blocks one story or refuses the change, and the other stories go on.
-65. [Restore a lost flow log before the driver reads its problem notes](20261224-autopilot-problem-notes-miss-a-lost-log.md) (P3).
-    With only `decisions.jsonl` lost, an open problem is absent from the report until another path restores the log.
 66. [Stop the time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
     A side line test permits 5 seconds, a test helper 60 and the finder 4. All three can be too short under load.
 67. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
@@ -151,10 +154,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The resumed plan session ends with no plan in some runs, and a longer time limit does not help.
 70. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
     One rerun opens the run again, so the next lost job waits and `ci_wait` can end first.
-71. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
-    The epic gate then never merges the base, so the final request can stay behind it.
-72. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
-    A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
 73. [End a wait of a session also when a new attempt has fewer sections](20261224-autopilot-wait-loss-section-count.md) (P3).
 74. [Find a hung agent also when another chat writes in the same folder](20261224-autopilot-hang-check-shared-folder.md) (P3).
 75. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).
@@ -162,6 +161,16 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 
 76. [Remove the list of problems when the owner publishes an epic by hand](20261224-autopilot-manual-epic-publish-keeps-the-list.md) (P3).
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
+77. [Bring back a lost flow log before a command writes into it](20261230-autopilot-restore-line-hides-a-lost-flow-log.md) (P2).
+    A new short log hides the long log of the mirror, so the driver can ignore a rule of the user.
+78. [Hold the state lock for each new key of the supervisor state](20261230-autopilot-supervisor-state-write-race.md) (P2).
+    One thread adds a key while another one writes `state.json`: the supervisor crashes and the session fails.
+79. [Send the report line to a chat that watches but is at its usage limit](20261230-autopilot-limited-chat-gets-no-report-line.md) (P3).
+    Its `flow next` takes the line, and the chat cannot read it, so no wake line comes.
+80. [Show a running conductor to the update question](20261230-autopilot-doctor-sessions-miss-a-waiting-conductor.md) (P3).
+    A conductor that waits for CI has no session, so the question can recommend an upgrade.
+81. [Keep a running flow alive through `brew upgrade`](20261230-autopilot-brew-upgrade-removes-the-folder-of-a-running-flow.md) (P2).
+    Homebrew removes the old version folder, and the recommendation to continue does not stop the user.
 
 ## Not worth doing now (`worth: no`)
 

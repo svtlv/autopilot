@@ -30,7 +30,7 @@ decision model  ─┘                       └─► the owner reads the compl
 | The plan prompt has the task and the context files only (`plancmd.plan_prompt`) | A planner does not know that another story plans the same change |
 | A decision model gets the real state folder (`supervisor/decision.py`), but its job is about one event | It can look at other flows, but nothing tells it to |
 | `placeuse.claims` records who uses a folder. No record says who changes a file, an API or a backlog item | Autopilot finds an overlap only at the merge |
-| Three epics ran together on December 28 and 29, 2026. The merge of the first one would give a conflict in 29 files of another one ([the record](20261229-autopilot-chat-is-only-a-relay.md)) | The work to correct it comes late and costs much |
+| Three epics ran together on December 28 and 29, 2026. The merge of the first one would give a conflict in 29 files of another one | The work to correct it comes late and costs much |
 
 ## Direction
 
@@ -82,7 +82,7 @@ This is a proposal. The design must confirm it.
 
 ## Related work
 
-- [Let autopilot do all the work of a flow, so the chat only runs commands and shows text](20261229-autopilot-chat-is-only-a-relay.md): it corrects a conflict after the end. The bus helps to prevent it.
+- Let autopilot do all the work of a flow (done: the driver corrects a conflict before the end of the flow, and the owner handles a later one). The bus helps to prevent both.
 - [Show the flow live in the orchestrator chat, for each host](20261210-autopilot-live-flow-view-in-chat.md) and [AP flow top](20261210-autopilot-flow-top-terminal-view.md): they can show the bus.
 - [Share limits, quota checks and a run cap per account across projects](20261206-autopilot-multi-project-account-limits.md): it also shares state between flows.
 - [Use a partner as a flow expert](20261201-autopilot-partner-flow-expert.md)

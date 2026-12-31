@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductentry, conductlaunch, conductor, conductprompt, conductrec, control, decide,
-    decidebudget, designsession, designstart, flowcmd, flowdone, flows, gate, questions, retry, wake)
+    decidebudget, designsession, designstart, flowcmd, flowdone, flows, gate, qcontext, questions, retry,
+    wake)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed, SID  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -125,9 +126,12 @@ class ConductCase(prompt_tests.PromptCase):
                                                         'path': rel})
 
     def driver_asks(self):
-        return [q for q in flows.flow_questions(self.flow) if q.get('from') == conductor.LABEL
-                and q.get('decision') == conductor.ASK_KEY
-                and q['question'].startswith(('The conductor', 'The design session'))]
+        found = [q for q in flows.flow_questions(self.flow) if q.get('from') == conductor.LABEL
+                 and q.get('decision') == conductor.ASK_KEY
+                 and q['question'].startswith(('The conductor', 'The design session'))]
+        for q in found:
+            self.assertIn(q['context']['happened'], [t.happened for t in qcontext.DESIGN.values()])
+        return found
 
     def reviews(self):
         return [q for q in flows.flow_questions(self.flow) if q.get('design_review')]
@@ -343,10 +347,11 @@ class Recommended(ConductCase):
 
     def test_a_question_that_ends_with_no_option_ends_the_flow(self):
         """The stop answer that a timer gave to a question of an older version, or a cancel."""
+        options = [conductor.STOP_FLOW, conductor.TRY_AGAIN]
         old = questions.add(self.flow, conductor.LABEL, conductor.ask_text('start', self.flow),
-                            'the design session did not start', conductor.ASK_KEY,
-                            options=[conductor.STOP_FLOW, conductor.TRY_AGAIN], kind='choice',
-                            recommend=1)
+                            'the design session did not start', conductor.ASK_KEY, options=options,
+                            kind='choice', recommend=1, context=qcontext.of_driver(
+                                self.flow, 'start', None, None, options, 1))
         self.assertEqual(self.asked()['qid'], old['qid'])  # the open question with the same text
         prompt_tests.timer_answer(self.flow, old['qid'])
         self.assertIsNone(self.step())
@@ -394,8 +399,8 @@ class TextPrompt(ConductCase):
 class Format(ConductCase):
     """A not-ready epic goes to a `design-format` decision model."""
 
-    def to_decision(self):
-        self.epic(NOT_READY)
+    def to_decision(self, text=NOT_READY):
+        self.epic(text)
         self.finish()
         self.assertIsNone(self.step())  # the result line: the step check
         self.assertIsNone(self.step())  # design check: not ready, a decision starts
@@ -404,6 +409,26 @@ class Format(ConductCase):
         self.assertEqual((view['event'], view['subject']),
                          ('design-format', {'file': EPIC, 'session': SID}))
         return ref
+
+    def test_an_epic_with_no_part_for_the_owner_goes_to_a_decision_before_the_review(self):
+        ref = self.to_decision(COMPLETE.replace('## 7. Risks and owner actions', '## 7. Notes'))
+        job = Path(decide.read_record(*decide.parse_ref(ref))['job']).read_text(encoding='utf-8')
+        self.assertIn('- missing section: Risks and owner actions', job)
+        self.assertEqual(self.reviews(), [])
+        self.epic()
+        self.end(self.decision(ref), result={'outcome': 'fixed', 'summary': 'added the section'})
+        for _ in range(4):
+            self.assertIsNone(self.step())
+        self.assertEqual(len(self.reviews()), 1)
+
+    def test_try_again_names_the_missing_part_for_the_owner_again(self):
+        ref = self.to_decision(COMPLETE.replace('## 7. Risks and owner actions', '## 7. Notes'))
+        questions.answer(self.model_gives_up(ref), choice=2)
+        self.assertIsNone(self.step())
+        new = self.record()['check']['decision']
+        self.assertNotEqual(new, ref)
+        job = Path(decide.read_record(*decide.parse_ref(new))['job']).read_text(encoding='utf-8')
+        self.assertIn('- missing section: Risks and owner actions', job)
 
     def test_a_gave_up_decision_waits_and_try_again_starts_one_more(self):
         ref = self.to_decision()
@@ -462,7 +487,19 @@ class DesignStartFailure(ConductCase):
         with self.failing(), contextlib.redirect_stdout(io.StringIO()):
             self.assertIsNone(self.step())
         [q] = self.design_start_asks()
+        self.assertIn('push refused', q['context']['error'])
         return q
+
+    def test_an_epic_that_changed_after_the_yes_gets_a_new_start_question(self):
+        first = self.accepted()
+        self.epic(COMPLETE.replace('## 7. Risks', 'One more line.\n\n## 7. Risks'))
+        with self.failing(), contextlib.redirect_stdout(io.StringIO()):
+            for _ in range(3):  # the failure, the check, the question
+                self.assertIsNone(self.step())
+        self.assertEqual(self.design_start_asks(), [])
+        second = self.reviews()[-1]
+        self.assertNotEqual(second['design_review']['blob'], first['design_review']['blob'])
+        self.assertTrue(flows.unanswered(second))
 
     def test_try_again_runs_design_start_once_more(self):
         q = self.fail_once()

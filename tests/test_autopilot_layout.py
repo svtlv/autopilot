@@ -37,7 +37,8 @@ STANDARD_MODULES = frozenset((
     'ctypes', 'dataclasses', 'datetime', 'difflib', 'email', 'errno', 'fcntl', 'functools',
     'hashlib', 'http', 'io', 'json', 'math', 'os', 'pathlib', 'plistlib', 'posixpath',
     'queue', 're', 'secrets', 'shlex', 'shutil', 'signal', 'smtplib', 'socket', 'ssl', 'stat',
-    'subprocess', 'sys', 'tempfile', 'termios', 'threading', 'time', 'traceback', 'typing', 'urllib', 'xml'))
+    'subprocess', 'sys', 'tempfile', 'termios', 'threading', 'time', 'traceback', 'typing', 'urllib',
+    'uuid', 'winreg', 'xml'))
 
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
@@ -53,10 +54,10 @@ SUPERVISOR_METHODS = {
              'scan_model', 'codex_step', 'router_log',
              'router_log_mark', 'take_selection', 'use_logged_selection', 'selection_from_log',
              'use_selection', 'count_model', 'record_router_pids'],
-    'limits': ['new_limit', 'scan_limit', 'end_limit', 'record_resumed', 'wait_out_limit',
+    'limits': ['new_limit', 'drop_old_reset', 'scan_limit', 'end_limit', 'record_resumed', 'wait_out_limit',
                'restored_limit', 'late_reset', 'restored_wait', 'wait_restored_limit', 'reset_ahead',
-               'give_up_limit',
-               'end_waiting_runner'],
+               'reset_came', 'late_limit', 'review_skip_reason', 'skip_limited_review',
+               'sleep_for_limit', 'cut_short', 'skip_in_wait', 'give_up_limit', 'end_waiting_runner'],
     'login': ['wait_out_login', 'wait_restored_login', 'login_flow', 'ask_login',
               'login_answered', 'login_pause', 'login_question_over', 'login_renewed',
               'end_login', 'give_up_login', 'leave_login'],
@@ -86,7 +87,8 @@ SUPERVISOR_METHODS = {
                 'report_restart',
                 'release_dropped_login', 'other_account', 'report_restored', 'match_restored',
                 'settle_question'],
-    'decision': ['decide_env', 'start_decision', 'run_decide', 'end_decision'],
+    'decision': ['run_model', 'decide_env', 'run_decide', 'run_report', 'report_streams',
+                 'start_decision', 'one_attempt', 'end_decision', 'delete_texts', 'model_name'],
 }
 
 
@@ -273,7 +275,8 @@ class NoWorkerFlag(unittest.TestCase):
 
 TEST_ONLY_HOOKS = re.compile(
     r'\b(AUTOPILOT_AGENT_EXIT_WAIT_S|AUTOPILOT_AGENT_WAIT_S|AUTOPILOT_CRASH_AT|AUTOPILOT_END_STAGES|'
-    r'AUTOPILOT_FSYNC|AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|AUTOPILOT_NET_CHECK|AUTOPILOT_WATCHDOG)\b')
+    r'AUTOPILOT_FSYNC|AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|AUTOPILOT_NET_CHECK|AUTOPILOT_REPORT_ADMIN_ROOT|'
+    r'AUTOPILOT_REPORT_MODEL|AUTOPILOT_WATCHDOG)\b')
 
 
 class TestOnlyHooksStayHidden(unittest.TestCase):
@@ -301,6 +304,14 @@ PLUGIN_NAME_PARTS = (
 PLUGIN_NAME_ALLOWED = {
     ('hostenv', 'plugins'): 'a fact of the host table (`SESSION_ROOTS`): the folder below '
                             '`CLAUDE_CONFIG_DIR` where Claude Code puts the plugins on PATH',
+    ('updates', 'plugin'): 'the key of the lookup and the tool name of the plugin update: `doctor` '
+                           'reports it and `--skip-updates` takes it',
+    ('updates', 'https://raw.githubusercontent.com/svtlv/autopilot/master/plugin/'
+                '.claude-plugin/plugin.json'):
+        'the public address of the newest plugin version; the CLI reads no local plugin file',
+    ('updates', 'see install.md of the autopilot plugin'):
+        'a plugin update with no known command, and a CLI of an unknown install way: only the '
+        'skill document has the upgrade steps for them',
 }
 
 

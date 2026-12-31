@@ -205,7 +205,7 @@ def parse(why, options=()):
 # the commands that the test runs: a `parse` entry for one of them is refused
 RUN_COMMANDS = {
     ('--version',), ('flow', 'start'), ('flow', 'list'), ('flow', 'next'), ('flow', 'kind'),
-    ('flow', 'pause'), ('flow', 'stop'), ('flow', 'status'), ('question', 'add'),
+    ('flow', 'pause'), ('flow', 'stop'), ('flow', 'status'), ('status',), ('question', 'add'),
     ('question', 'shown'), ('question', 'answer'), ('question', 'list'), ('question', 'extend'),
     ('change', 'add'), ('change', 'show'), ('change', 'list'), ('side', 'start'), ('side', 'list'),
     ('side', 'show'), ('side', 'done'), ('side', 'clean'),
@@ -272,10 +272,11 @@ CONTRACT = {
     ('design', 'review'): parse(f'{LIVE}: starts the design review of the runner'),
     ('design', 'step'): parse('sets the state of a story of a flow: the conductor owns it',
                               ['--flow', '--state']),
-    ('doctor',): run(['--json', '--latest', '--repo-tools', '--setup', '--skip-updates',
+    ('doctor',): run(['--json', '--latest', '--plugin-host', '--plugin-marketplace',
+                      '--plugin-version', '--repo-tools', '--setup', '--skip-updates',
                       '--updates'], **{'': [
         'host', 'os', 'python', 'cli', 'router', 'tools', 'repo', 'docs_layout', 'setup_gate',
-        'setup_case', 'state_dir']}),
+        'setup_case', 'state_dir', 'autopilot', 'active_sessions', 'active_sessions_all']}),
     ('extend',): run(['--by', '--never', '--prompt'], **{'': ['ok', 'auto_answer_in_s']}),
     ('flow', 'cleanup'): parse(
         f'{LIVE}: reads the final request on the host and removes the merged worktrees and branches',
@@ -326,7 +327,7 @@ CONTRACT = {
     ('log',): run(['--by', '--flow', '--kind', '--question', '--reason', '--text', '--waited'],
                   **{'': ['ok']}),
     ('mark-reported',): parse('marks the final report of a flow as sent: needs a done flow',
-                              ['--flow']),
+                              ['--flow', '--group']),
     ('next',): parse(f'{LIVE}: waits on a live session', ['--catch-up', '--timeout']),
     ('notifications',): parse(f'{LIVE}: `--test` sends a message', [
         '--off', '--on', '--prepare', '--test']),
@@ -343,8 +344,8 @@ CONTRACT = {
                       'files', ['--cli', '--from', '--report', '--stop', '--to']),
     ('publish',): parse(f'{LIVE}: pushes a branch and opens a pull request',
                         ['--body-file', '--step']),
-    ('question', 'add'): run(['--decision', '--details-file', '--flow', '--from', '--option',
-                              '--question', '--reason', '--recommend'],
+    ('question', 'add'): run(['--decision', '--flow', '--from', '--option', '--question',
+                              '--reason', '--recommend'],
                              **{'': ['qid', 'flow', 'state', 'from', 'kind', 'question', 'options',
                                      'recommended', 'reason', 'decision', 'position', 'head',
                                      'never_expires']}),
@@ -360,7 +361,8 @@ CONTRACT = {
     ('quota-probe',): parse(f'{LIVE}: may make one model call', ['--cli', '--session']),
     ('recommend',): run(['--prompt', '--reason', '--text'], **{'': [
         'ok', 'recommended', 'auto_answer_in_s']}),
-    ('report',): parse('builds the final report of a flow: needs a finished flow', ['--flow']),
+    ('report',): parse('builds the final report of a flow: needs a finished flow',
+                       ['--flow', '--group', '--text']),
     ('resume',): parse(f'{LIVE}: restarts a runner'),
     ('run',): parse(f'{LIVE}: starts the plan runner',
                     ['--flow', '--max-restarts', '--new-worktree', '--plan', '--step']),
@@ -396,6 +398,8 @@ CONTRACT = {
     ('setup-check',): parse(f'{LIVE}: `--routing` calls a model and costs money',
                             ['--repo-tools', '--routing']),
     ('skip-review',): parse(f'{LIVE}: stops the external review of a live session'),
+    ('status',): run(['--flow'], text=['| # | Story | State | Now |',
+                                       'There are no open questions.']),
     ('stop',): parse(f'{LIVE}: stops a live session', ['--after-task', '--cancel']),
     ('timer',): run(**{'': ['ok']}),
     ('tools',): run(['--list'], **{'': [
@@ -466,6 +470,7 @@ STEPS = [
     ap_step(('flow', 'kind'), '', lambda s: ['flow', 'kind', '--flow', s.flow, '--kind', 'simple',
                                              '--reason', 'one story']),
     ap_step(('flow', 'status'), '', lambda s: ['flow', 'status', '--flow', s.flow]),
+    ap_step(('status',), 'text', lambda s: ['status', '--flow', s.flow], text=True),
     ap_step(('flow', 'next'), 'json', lambda s: ['flow', 'next', '--flow', s.flow, '--timeout',
                                                  '1', '--json']),
     ap_step(('flow', 'next'), 'text', lambda s: ['flow', 'next', '--flow', s.flow, '--timeout',

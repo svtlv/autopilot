@@ -1,9 +1,10 @@
 """`flow recover`: the one action that continues each lost part of a flow after a kill.
 
 It reads flow.json, the sessions, the question queue and the open journals, and changes nothing,
-with two exceptions. A decision model whose job names a gone plugin path gets a new `job.md` and starts
+with three exceptions. A decision model whose job names a gone plugin path gets a new `job.md` and starts
 again (`decide.repair_flow`), and a flow whose conductor the watchdog gave up goes on to its end
-(`endpass.look`). The command does both first, and `plan` then only reads.
+(`endpass.look`). The command does both first, and `plan` then only reads. After it, each `blocked` item
+that needs a step of the user gets its question (`recoverask`).
 The work of a flow has parts: the flow itself (triage, the epic, the only story of a simple flow,
 the final pull request) and each story of an epic. A part gets one item with one action, or
 nothing. The first that fits counts:
@@ -22,9 +23,10 @@ uses it. An unreadable one is a `blocked` item; it is last of `OPS`, so it hides
 After an account switch (switchreport.FlowSwitch) the chat gets one more item, for the sessions
 that still must move: their parts get none. The chat also gets the items of a kill in the question
 queue or in `flow wake`, of a lost decision model, and of a side task (recoverchat). A decision
-model (a session of kind decide) is no session of a part. A side task gives the action `side` (its
-result waits: `AP side show`, then `AP side done`) or, when it is `running` with no sign of life,
-a `blocked` item. Both are fixed text with ids; the plan writes nothing for them.
+model (a session of kind decide) is no session of a part. A report model (kind report) gives no
+item: nobody resumes it. A side task gives the action `side` (its result waits: `AP side show`, then
+`AP side done`) or, when it is `running` with no sign of life, a `blocked` item. Both are fixed text
+with ids; the plan writes nothing for them.
 
 A complex or simple flow that its conductor runs (`conductrec.owns`: `AP flow conduct`, live, lost
 or given up by the watchdog) gets no item for its parts: the claim `driver` is no chat worker. A
@@ -44,6 +46,9 @@ A session that the user stopped is `blocked`: only the user brings it back.
 A flow that is due (`flowreopen.due`: a reopening that a kill stopped, or a queued story of an ended
 flow), also a `done` one, gets one `continue` item for the flow itself: `AP flow conduct --flow
 <flow>`. No story and no other part gets an item then; the items of the chat stay.
+
+A part that a live conductor runs gets no item, with one exception: a lost session that the watchdog
+does not restart, because only the owner can do the step (`Part.needs_owner`).
 """
 import collections
 import re
@@ -60,7 +65,7 @@ from .flows import (
 from .flowwatch import worker_quiet
 from .publish import RESULT_RE
 from .sessionlaunch import REGISTER_WAIT_S
-from .sessions import ENDED
+from .sessions import ENDED, session_lost
 from .uncommitted import resume_lost, RESUME_LOST
 from .watch import lease_live
 
@@ -125,7 +130,8 @@ class Flow:
                      st=read_json(folder / 'state.json', {}) or {})
             if s['status'] == 'starting' and not s['st'].get('pid'):  # it registers soon
                 s['alive'] = common.now() - created(s) < REGISTER_WAIT_S
-            (self.decisions if decidelaunch.is_decide(s['meta']) else self.sessions).append(s)
+            if not decidelaunch.is_report(s['meta']):  # nobody resumes a report model
+                (self.decisions if decidelaunch.is_decide(s['meta']) else self.sessions).append(s)
         self.sessions.sort(key=lambda s: (created(s), s['session']))
         self.metas = {s['session']: s['meta'] for s in self.sessions}
         self.ops = [self.op(op) for op in journal.open_ops(common.flow_dir(flow) / 'ops')]
@@ -191,7 +197,7 @@ class Part:
                 f'AP flow conduct --flow {self.flow}')
         if self.data.conducted:
             if self.sid is not None:
-                return ''
+                return '' if self.data.lost else self.needs_owner() or ''
             if self.data.lost:
                 return self.item(
                     'continue', self.info.get('stage'),
@@ -199,7 +205,7 @@ class Part:
                     'live process): run the command in the background to start it again'
                     + at_stage(self.flow, self.info),
                     f'AP flow conduct --flow {self.flow}')
-            return self.data.conducted
+            return self.needs_owner() or self.data.conducted
         if any(op['running'] for op in self.ops):
             return None
         ops = [op for op in self.ops if not self.outdated(op)]
@@ -227,6 +233,28 @@ class Part:
             todo = self.next_triage_step() if self.sid is None else ''
             return todo if isinstance(todo, str) else self.item('continue', *todo)
         return (self.data.no_conductor or '') if self.sid is None else ''
+
+    def needs_owner(self):
+        """The item of a lost session that neither the conductor nor the watchdog continues, or of one that
+        the account switch did not move, or None. The conductor follows a lost session and
+        waits for its restart, so with no item the work would wait with no end. A session that ended is
+        work of the conductor."""
+        s, switch = self.session, self.data.switch
+        if not s or self.ended() is not None or s['session'] in switch.moves \
+                or any(op['running'] for op in self.ops):
+            return None
+        if s['session'] in switch.blocked:  # it can still run, on the old account
+            return self.block(stage_of(s), switch.blocked[s['session']])
+        if not session_lost(s['st']):
+            return None
+        item = self.resume(s)
+        if item['action'] == 'blocked' or switch.why_stopped(s['session']):  # it did not start again
+            return item
+        refused = (guard.read(s['dir']) or {}).get('refused')
+        return self.block(stage_of(s), (
+            f"{session_label(s['meta'])} {s['session']} is lost, and its restart was refused: {refused}\n"
+            f"Remove the cause first. Run AP resume {s['session']} only when the user says that it is "
+            'gone.'), resume=f"AP resume {s['session']}") if refused else None
 
     def outdated(self, op):
         """True when a newer session, which the operation did not start, carries on the work. A
@@ -261,9 +289,12 @@ class Part:
 
     def resume(self, s):
         """The item of a session that ended before its work was done."""
-        blocked = resume_lost(s['meta'], s['kind']) or self.user_first(s)
+        blocked = resume_lost(s['meta'], s['kind'])
         if blocked:
             return self.block(stage_of(s), blocked)
+        blocked = self.user_first(s)
+        if blocked:
+            return self.block(stage_of(s), blocked, resume=f"AP resume {s['session']}")
         status = s['status']
         # a lost session whose folder changed: the runner would work on the wrong branch
         record = None if status in ENDED else guard.read(s['dir'])
@@ -293,10 +324,11 @@ class Part:
                     f'Run AP resume {sid} only when the user wants this work to go on.')
         return None
 
-    def block(self, stage, text):
-        """The item that waits for the user: the reason, then the step in the lines below it."""
+    def block(self, stage, text, **more):
+        """The item that waits for the user: the reason, then the step in the lines below it. With
+        `resume`, a yes of the user is the whole step: `recoverask` then gives this command."""
         why, _, step = text.partition('\n')
-        return self.item('blocked', stage, why, user_step=step)
+        return self.item('blocked', stage, why, user_step=step, **more)
 
     def finish(self, op):
         """The item of an operation that a kill stopped."""

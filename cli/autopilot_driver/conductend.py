@@ -22,6 +22,10 @@ Note: a pass does one step of each story. The last look and the epic gate run wh
 Rules (the end rule has its own in `conductover`):
 - The `merge-conflict` decision publishes a resolution and merges nothing. Its commit is a new one:
   it gets its own CI record, its checks and its proof, then the conductor merges it (`resolution`).
+- After a publish to another request, a `ci-failed` decision that goes on ends first: no check of
+  the old or the new request merges or blocks a story that its model still works on. Its end
+  `unrecovered` blocks the story. The stop answer of the user to its question comes before the result
+  of the new request (`stop_answer`), and checks that pass cancel the question.
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
 - Nothing is published over an open merge of the story worktree. A merge of the integration branch
@@ -72,13 +76,13 @@ Rules (the end rule has its own in `conductover`):
 Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
 `conductfix`, `conductover`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`,
 `conductstop`, `decide`, `epicmerge`, `flowdone`, `flows`, `openmerge`, `publishretry` and `retry`.
-`conductstart`, `conductstory`, `flowend`, `conductepicask`, `conductepic`, `conductsimple` and
-`simpleend` import it.
+`conductstart`, `conductstory`, `flowend`, `conductepicask`, `conductepicpush`, `conductepic`,
+`conductsimple` and `simpleend` import it.
 """
 import functools
 
 from . import (
-    changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprogress,
+    changeapply, ciwait, common, conductanswer, conductasks, conductci, conductfix, conductprogress,
     conductprompt, conductpush, conductrec, conductstop, decide, epicmerge, flowdone, flows,
     openmerge, publishretry, retry)
 from .conductasks import (  # the fixed texts and the problem of a missing proof
@@ -86,7 +90,7 @@ from .conductasks import (  # the fixed texts and the problem of a missing proof
     solve_problems, write_problem)
 from .conductover import (  # the end rule; the callers of this module use its names here
     STAGES, SWITCH, all_ended, changes_open, conflicted, drop_ask, enabled, end_stage, ended,
-    finish, live_sessions, mark_ended, merged, recovered, renewed, solve_stories)
+    finish, live_sessions, mark_ended, merged, recovered, renewed, solve_stories, stop_answer)
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 BASE_FIRST = 'the story merges wait for the merge of the base into the epic branch'  # a note
@@ -177,17 +181,37 @@ def publish_stage(conductor, sid, step, story, info):
 def ci_stage(conductor, sid, step, story, info):
     """The stage `ci`: at most one read of the host in a pass, then the result of the commit."""
     flow, began = conductor.flow, common.now()
+    cycle = conductfix.entry_of(story, CI)
+    ref = conductfix.unsaved(flow, CI, {'story': sid, 'pr': (story['ci'] or {}).get('url')}, cycle)
+    if ref:  # a kill came before its ref was saved: its model can work, so no result counts now
+        conductfix.keep(flow, sid, CI, cycle, ref)
+        return None
+    kept = (story['ci'] or {}).get('url')
+    if kept and kept != step.get('pr') and conductfix.is_open(story, CI):
+        # a publish replaced the request while a `ci-failed` decision goes on: its model can work,
+        # so no check of either request counts, and only the decision goes on until its end
+        view = decide.advance(conductfix.entry_of(story, CI)['refs'][-1])
+        if view.get('state') not in decide.ENDED:
+            return None
+        if view['state'] == decide.UNRECOVERED and not conductfix.idle(story):
+            # its record is lost, and its model can still run: the story gets no merge
+            return ci_fix(conductor, sid, story, kept, story['ci'])
     # a later publish can have a new request: it gets its own field `ci`
-    story = conductci.begin(flow, sid, step.get('pr') or (story['ci'] or {}).get('url'),
-                            step.get('published_sha'))
+    story = conductci.begin(flow, sid, step.get('pr') or kept, step.get('published_sha'))
     entry = conductci.poll(flow, sid, story, step, strict=conflicted(step))
     old, step = step, step_of(flow, sid)
-    if step.get('state') != old.get('state'):
-        return None  # somebody changed the story during the read: the next pass looks again
+    if (step.get('state'), step.get('pr')) != (old.get('state'), old.get('pr')):
+        return None  # the story or its request changed during the read: the next pass looks again
     result, url = entry['result'], story['ci']['url']
     fresh = result or (entry['polled'] or 0) >= began and not entry['offline']
-    if fresh and entry['cause'] == ciwait.OTHER_HEAD \
-            and conductpush.behind(flow, sid, step, story['run_session']):
+    pushed = fresh and entry['cause'] == ciwait.OTHER_HEAD \
+        and conductpush.behind(flow, sid, step, story['run_session'])
+    if pushed or result != 'failed':  # a new request: `fix` does not see the question any more
+        over = pushed or result in ciwait.MERGEABLE
+        q = stop_answer(flow, story, f'the checks of story {sid} need no fix now' if over else None)
+        if q:
+            return conductstop.stop_story(conductor, sid, f'{CI} decision stopped', q)
+    if pushed:
         return publish_again(flow, sid, story)  # a push of the user: no wait until `ci_wait` ends
     if result in ciwait.MERGEABLE:
         # a commit that a fix attempt left passed: its cycle is over
@@ -208,11 +232,7 @@ def ci_stage(conductor, sid, step, story, info):
         return None
     if result != 'failed':
         return no_proof(flow, sid, proof_key(entry, url), entry)
-    out = fix(conductor, sid, story, CI, {'session': story['run_session'], 'pr': url,
-                                          'checks': entry},
-              lambda event: no_proof(flow, sid, 'failed', entry,
-                                     tries=conductfix.times(flow, sid, event)),
-              functools.partial(conductpush.new_on_remote, flow, sid))  # a push of the user
+    out = ci_fix(conductor, sid, story, url, entry)
     if out not in (conductfix.FIXED, conductfix.USER, conductfix.LATER):
         return out
     # a new field `ci` goes into the same write as the stage: a kill never leaves the stage `ci`
@@ -234,6 +254,16 @@ def ci_stage(conductor, sid, step, story, info):
     # the checks of the fix need the user: the next read of them blocks the story
     conductrec.update_story(flow, sid, **dict(renewed(story), ci=ci))
     return None
+
+
+def ci_fix(conductor, sid, story, url, entry):
+    """One step of the `ci-failed` cycle for the request url with the CI record entry (`fix`)."""
+    flow = conductor.flow
+    return fix(conductor, sid, story, CI,
+               {'session': story['run_session'], 'pr': url, 'checks': entry},
+               lambda event: no_proof(flow, sid, 'failed', entry,
+                                      tries=conductfix.times(flow, sid, event)),
+               functools.partial(conductpush.new_on_remote, flow, sid))  # a push of the user
 
 
 def conflict_found(flow, sid, step, files):
@@ -413,7 +443,7 @@ def merge_stage(conductor, sid, step, story, info):
     held = step.get('state') != 'merging' and conflicted(step) \
         and openmerge.open_base(info, sid, step.get('worktree'))
     if (not conductfix.used(entry) or conductfix.is_taken(entry)) and not entry['exhausted'] \
-            and not held:
+            and not held and not conductfix.unsaved(flow, MERGE, {'story': sid}, entry):
         hit = conflicted(step) and step.get('conflict_sha') == step.get('published_sha')
         # `design merge` starts with the commit that conflicted only when the epic has it
         there = hit and (step.get('state') == 'merging' or on_host())
@@ -513,16 +543,18 @@ def refused(conductor, sid, why, problem):
     if conductpush.offline(conductor.flow, why, problem, sid):
         return None
     note(conductor.flow, f'the conductor could not {why} story {sid}', problem)
-    return ask(conductor, sid, why)
+    return ask(conductor, sid, why, problem)
 
 
-def ask(conductor, sid, why):
-    """Ask the driver question `why` of the story once (an open one with the same text is reused)."""
+def ask(conductor, sid, why, error=None):
+    """Ask the driver question `why` of the story once (an open one with the same text is reused).
+    error: the error text for its context; None: the failed checks or the conflict files."""
     flow = conductor.flow
     qid = conductprompt.driver_question(
         flow, ask_text(why, flow, sid), [STOP_FLOW, TRY_AGAIN],
         conductstop.reason_of(flow, sid, ASKS[why]), about=f' of story {sid}',
-        recommend=conductstop.timer(flow, sid))
+        recommend=conductstop.timer(flow, sid), why=why, sid=sid,
+        error=error or conductasks.cause_of(why, flow, sid))
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': None})

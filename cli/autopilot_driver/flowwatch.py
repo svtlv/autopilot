@@ -1,14 +1,19 @@
 """The flow watcher: `flow next` gives the orchestrator chat what needs it in one flow.
 
 It holds the flow watcher lease (flows/<flow>/watcher.json) and blocks until the head of the
-question queue is new (or is replayed to a new chat, or was reported but never shown), the
-reminder time of the head comes, a session of the flow has notable news, a story changes its
-state, a session is lost, the conductor (the claim `driver`) renews no lease for the watch gap, a
-worker logs an implement decision that `decide = 0` made, a change request of the user
-is recorded, applied or refused (changes.update_lines), the epic gate writes a news line
-(`epicstage`: one `◆` update line for each), the account of the chat changes, a limit
-with a known reset has no wake-up of the chat, the wake-up of the flow reaches its time, the flow
-is done (then it ends at once, with `FLOW done`), or the timeout ends.
+question queue is new (or is replayed to a new chat, or was reported but never shown), its plan or
+draft changed (its text has a new explanation: the mark `CHANGED`), the reminder time of the head
+comes, a session of the flow has notable news, a story changes its state, a session is lost, the
+conductor (the claim `driver`) renews no lease for the watch gap, a worker logs an implement decision
+that `decide = 0` made, a change request of the user is recorded, applied or refused
+(changes.update_lines), the epic gate writes a news line (`epicstage`: one `◆` update line for each),
+the account of the chat changes, a limit with a known reset has no wake-up of the chat, the wake-up of
+the flow reaches its time, the flow is done (then it ends at once, with `FLOW done`), a stopped flow
+owes the chat its report line, or the timeout ends.
+
+The report line (`reportline`): the first report after an end (`done` or `stopped`) has it, and no later
+one, also for a new chat. The call tests again under `watcher.lock` that the line is due, because the
+other path that gives it holds the same lock. A terminal watcher takes no line.
 
 A side task (`side`): the end of one (its result waits) ends the wait once; its start is in the
 next report and ends no wait. Both lines hold the id and fixed text only. The cursor key `side`
@@ -32,7 +37,8 @@ A terminal watcher (`termlease`) calls `flow_next` again and again with its own 
 first call takes the lease. It changes no owner, target or account of the flow, and a set `stop`
 ends its call with no write.
 
-The flow cursor (flows/<flow>/seen.json) keeps what was reported: the head, the story states,
+The flow cursor (flows/<flow>/seen.json) keeps what was reported: the head with the revision of its
+explanation (`explained`), the story states,
 the closed questions, the problems, the counts of the `decide = 0` lines, the switch lines, the
 lines of the epic gate (`epic_stages`) and of the change requests (`changes`) and the limit
 resets whose wake-up command it gave (`limits`).
@@ -48,9 +54,9 @@ import threading
 import time
 
 from . import (
-    acctswitch, changes, chataccount, common, conductrec, endpass, epicstage, grouped, qshow, side,
-    switchreport, termlease, waiting, wakeplan, watchdogjob)
-from .common import die, emit, now, read_json, session_active, write_json
+    acctswitch, changes, chataccount, common, conductrec, decidelaunch, endpass, epicstage, grouped,
+    qshow, reportline, side, switchreport, termlease, waiting, wakeplan, watchdogjob)
+from .common import die, emit, now, read_dict, read_json, session_active, write_json
 from .timing import NOT_ASKED
 from .events import event_line
 from .watch import (
@@ -69,7 +75,7 @@ TAKEN = 'taken'  # what a poll of a watcher gets when another watcher has the le
 LIVE = ('running', 'waiting', 'restarting', 'starting')
 # what a done flow still reports: its last news, but no question and no problem to solve
 DONE_NEWS = ('flow_state', 'not_asked', 'switches', 'restored', 'changes', 'epic_stages', 'closed',
-             'steps', 'news')
+             'steps', 'news', 'report_line')
 
 
 def flow_session_dirs(flow, cache):
@@ -84,7 +90,7 @@ def flow_session_dirs(flow, cache):
     if cache.get('stamp') != stamp:
         found, complete = [], True
         for d in sorted(root.iterdir()):
-            meta = read_json(d / 'session.json', {}) or {}
+            meta = read_dict(d / 'session.json')
             if meta.get('flow') == flow:
                 found.append((d, meta))
             elif not meta and d.is_dir():  # a new session writes session.json after its folder
@@ -148,6 +154,20 @@ def new_chat(old, cursor, owner):
     return not old.get('ended') or now() - old['ended'] > common.WATCH_GAP_S
 
 
+def explained(head):
+    """[blob, seen] of the head: the revision that its explanation describes, and the one that the user
+    saw last (`question shown`)."""
+    explain = (head or {}).get('explain') or {}
+    return [explain.get('blob'), explain.get('seen')]
+
+
+def new_explanation(head, reported):
+    """True when the plan or the draft of the head changed, so its text has an explanation that the user
+    did not see. reported: `explained` at the last report, so each revision is reported one time."""
+    blob, seen = explained(head)
+    return bool(reported or seen) and blob != seen and [blob, seen] != reported
+
+
 class FlowWatch:
     """One `flow next` call: the checks of each poll and the report they make. me: its lease."""
 
@@ -157,6 +177,7 @@ class FlowWatch:
         self.cursor = read_json(self.folder / CURSOR, {}) or {}
         self.cache = {}
         self.first = True  # the first check of this call
+        self.given = None  # the end whose line this call gives (`give_line`)
 
     def check(self, replay):
         """What needs the chat now: a dict of findings (empty: nothing yet)."""
@@ -166,6 +187,9 @@ class FlowWatch:
         state = info.get('state') or 'active'
         if state != (cur.get('state') or 'active'):
             found['flow_state'] = {'from': cur.get('state') or 'active', 'to': state}
+        owed = None if termlease.is_terminal(self.me['owner']) else reportline.due(info)
+        if owed:
+            found['report_line'] = owed
         skipped = not_asked(self.folder)
         if skipped[cur.get('not_asked') or 0:]:
             found['not_asked'] = skipped[cur.get('not_asked') or 0:]
@@ -192,10 +216,11 @@ class FlowWatch:
             # a timer that the conductor started (`shown_by: driver`) is no show to the user
             unshown = self.first and not new and (
                 not head['shown'] or head.get('shown_by') == 'driver')
-            if new or replay or due or unshown:
+            changed = not new and new_explanation(head, cur.get('explained'))
+            if new or replay or due or unshown or changed:
                 found['question'] = dict(
                     head, replay=bool(replay) and not new, reminder=due, not_shown=unshown,
-                    text=qshow.plain_form(head, head['default_in_s']))
+                    changed=changed, text=qshow.plain_form(head, head['default_in_s']))
         self.first = False
         closed = set(cur.get('closed') or [])
         news = [q for q in questions if q['state'] != 'open' and q['qid'] not in closed and (
@@ -221,6 +246,7 @@ class FlowWatch:
             fresh = before_unsaved_prompt(st, events_since(d, st, seen))
             sessions.append((d, meta, st, fresh))
             if st.get('status') in LIVE and st.get('status') != 'starting' \
+                    and not decidelaunch.is_report(meta) \
                     and common.owner_gone(st.get('pid'), st.get('pid_token')):
                 if d.name not in (cur.get('lost') or []) \
                         and not acctswitch.explains_loss(flow, d):
@@ -275,6 +301,13 @@ class FlowWatch:
                     write_json(path, dict(read_json(path, {}) or {}, held=since))
         return now() - since >= grouped.HOLD_S
 
+    def give_line(self, found, line):
+        """The end in found becomes its line, when the line is still due. The caller holds
+        `watcher.lock` and made the line before it."""
+        owed = found.pop('report_line', None)
+        if owed and reportline.due(load_flow(self.flow) or {}) == owed:
+            found['report_line'], self.given = line, owed
+
     def report(self, found):
         """The report of found plus the update lines of every session; commit() moves the cursors.
 
@@ -326,13 +359,13 @@ class FlowWatch:
                    side_now, key=lambda sid: int(sid[1:]))],
                'wake_due': wake and {'at_iso': wakeplan.local_iso(wake['at']),
                                      'reset_iso': wakeplan.local_iso(wake['reset'])},
-               'wake_to_arm': arm,
+               'wake_to_arm': arm, 'report_line': found.get('report_line'),
                # the story titles, in the shape of flow.json (flowtext.tag reads them)
                'steps': {sid: {'title': s.get('title')} for sid, s in steps.items()}}
         # a wake-up that is not armed stays in each report, but it is news only once
         out['heartbeat'] = not (updates or found.get('wake_to_arm') or found.get('done') or any(
             out[k] for k in ('question', 'closed', 'steps_changed', 'lost', 'lapsed',
-                             'flow_state', 'switches', 'wake_due', 'side')))
+                             'flow_state', 'switches', 'wake_due', 'side', 'report_line')))
         # the cursor: what this chat has now; problems that went away may be reported again
         lapsed_now = {w['worker']: w['since'] for w in lost_conductor(self.flow, info)}
         reported_lapsed = dict(cur.get('lapsed') or {}, **{w['worker']: w['since']
@@ -342,6 +375,7 @@ class FlowWatch:
             cur['side'] = {sid: state for sid, state in reported.items() if sid in last['side_ids']}
         cur.update(
             head=head['qid'] if head else None, steps=last['steps'], state=last['state'],
+            explained=explained(head),
             # every closed id: the records stay, so a dropped id is news again at each call
             closed=sorted(q['qid'] for q in questions if q['state'] != 'open'),
             lost=sorted(set(cur.get('lost') or []) | {x['session'] for x in out['lost']}),
@@ -364,10 +398,13 @@ class FlowWatch:
         write_json(self.folder / CURSOR, self.cursor)
         if not termlease.is_terminal(self.me['owner']):  # the chat never got lines of a terminal
             note_to_post(self.folder, self.to_check)
+        if self.given:
+            reportline.settle(self.flow, self.given, reportline.GIVEN, reportline.NEXT)
 
 
 def watch_lock(folder):
-    """Held while a `flow next` takes over the watch, and while it reports: one report each."""
+    """Held while a `flow next` takes over the watch, and while it reports: one report each. Each path
+    that gives the report line holds it too (`reportline`)."""
     return common.file_lock(folder / 'watcher.lock')
 
 
@@ -458,13 +495,16 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
             with watch_lock(folder):
                 if holds_watch(folder, me):
                     chataccount.record_chat(flow, owner, login_only=True)
-    with watch_lock(folder):
+    line = reportline.text(flow) if found.get('report_line') else None  # it reads many records
+    cleaned = reportline.after_clean_up(flow) if line else contextlib.nullcontext()
+    with cleaned, watch_lock(folder):
         if stop.is_set() or not termlease.same_lease(read_json(folder / 'watcher.json') or me, me):
             if (found.get('question') or {}).get('reminder'):
                 unmark_reminder(flow, found['question']['qid'])
             return None
         # the chat starts the next watch in a moment: the hooks must not call that gap unwatched
         write_json(folder / 'watcher.json', {'pid': None, 'owner': owner, 'ended': now()})
+        watch.give_line(found, line)
         out = watch.report(found)
         if show:
             show(out)

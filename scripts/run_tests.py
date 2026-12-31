@@ -85,6 +85,14 @@ INTEGRATION = (
     'test_autopilot_mirror',  # a real supervisor and a fake runner while the state folder goes
     # five whole flows of the recovery: real supervisors, a real conductor, Git and a fake gh
     'test_autopilot_recovery_flows',
+    # an epic flow and a SIMPLE flow at the same time, from their tasks to one group report: two real
+    # conductors, Git, a bare remote, a fake runner, fake models and a fake gh
+    'test_autopilot_relay_scenario',
+    'test_autopilot_report_ends',  # a real Git repository and a bare remote for each test
+    # whole flows to their report: a real conductor and supervisors, Git, a fake runner and a fake gh
+    'test_autopilot_report_flow',
+    # real supervisors with a fake `claude`, which they run, stop and end at a time limit
+    'test_autopilot_report_launch',
     'test_autopilot_resume',  # restarts real sessions with a fake runner
     'test_autopilot_resume_kill',  # kills a supervisor, then resumes its session
     # end to end with real Git, a fake runner and a fake gh, like test_autopilot_epic_scenario
@@ -128,7 +136,10 @@ INTEGRATION = (
     'test_autopilot_decision_ends',
     'test_autopilot_decision_read',
     'test_autopilot_finalpr',
+    'test_autopilot_flow_pause',
+    'test_autopilot_flow_resume',
     'test_autopilot_publish_retry',
+    'test_autopilot_question_explain',
     'test_autopilot_recover',
     'test_autopilot_report',
     'test_autopilot_setup_cmd',
@@ -155,6 +166,15 @@ ALONE = (
     'test_run_tests.RunTests',
     # the finder gives `--version` of the real CLI 4 s: on a busy machine the hook prints nothing
     'test_plugin_calls_cli.Hook',
+    # the supervisor answers a prompt itself after 3 x the runtime wait: on a very busy machine the
+    # conductor comes later, and the decision that the test counts never starts
+    'test_autopilot_epic_scenario.OneStorySpendsItsStarts',
+    # the probe gives its three child processes a short time to report: on a busy machine one of
+    # them comes too late, and the report does not list it
+    'test_autopilot_launch.ProbeRealProcess',
+    # a pass of the report line waits 2 s for a lock that the test holds: on a busy machine the hold
+    # is longer, and the pass gives up
+    'test_autopilot_reportline.Together',
 )
 
 

@@ -19,7 +19,7 @@ from .patterns import (  # noqa: F401
 from .procinfo import (  # noqa: F401
     alive_by_api as win_pid_alive, detect_host, own_token, powershell_command, process_token,
     run_child)
-from .readers import read_json, read_jsonl, temp_path  # noqa: F401
+from .readers import read_dict, read_json, read_jsonl, temp_path  # noqa: F401
 
 try:
     import fcntl
@@ -84,8 +84,8 @@ def _no_hook(*_args):
 # that), so common and journal never import it. written(path, bytes) after a state write;
 # appended(path, obj) after a log line (under its lock); removed(path) before the driver deletes
 # a journal or a session folder; missing(folder) for a folder with no flow.json or session.json;
-# lost(path) for one lost file of a folder that has it; sessions(flow) before a session list.
-on_written = on_appended = on_removed = on_missing = on_lost = on_sessions = _no_hook
+# lost(path) for one lost file; listed(folder) before a read of a subfolder; sessions(flow).
+on_written = on_appended = on_removed = on_missing = on_lost = on_listed = on_sessions = _no_hook
 
 
 def emit(obj):
@@ -159,7 +159,7 @@ def make_dirs(path):
     return path
 
 
-def atomic_write(path, data):
+def atomic_write(path, data, opener=None):
     """Replace path with data (text or bytes): a kill or a power loss leaves the old or the new
     content, never an empty or torn file. A synced hidden temp file, os.replace, a synced folder."""
     path = Path(path)
@@ -167,7 +167,7 @@ def atomic_write(path, data):
     raw = data.encode('utf-8') if isinstance(data, str) else data
     tmp = temp_path(path)
     try:
-        with open(tmp, 'wb') as fh:
+        with open(tmp, 'wb', opener=opener) as fh:
             fh.write(raw)
             fsync_file(fh)
         crash_point('state-write.tmp')
@@ -452,8 +452,11 @@ def one_line(text):
 
 
 def log_decision(sdir, **entry):
-    append_jsonl(Path(sdir) / 'decisions.jsonl',
-                 {'t': time.strftime('%Y-%m-%d %H:%M:%S'), **entry})
+    """Append one line to the log of a flow or session folder; a lost log comes back first."""
+    path = Path(sdir) / 'decisions.jsonl'
+    if not path.exists():
+        on_lost(path)
+    append_jsonl(path, {'t': time.strftime('%Y-%m-%d %H:%M:%S'), **entry})
 
 
 class LockTimeout(TimeoutError):
@@ -518,10 +521,8 @@ def _take_over(path, seen):
     except OSError:
         pass
     finally:
-        try:
+        with contextlib.suppress(OSError):
             guard.unlink()
-        except OSError:
-            pass
     return False
 
 

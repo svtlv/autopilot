@@ -139,6 +139,16 @@ class Rules:
         self.assertTrue(self.apply())  # the driver has no mark on the request: no call
         self.assertEqual(self.host.reads, reads)
 
+    def test_the_mark_of_a_reused_draft_goes_when_the_request_becomes_ready(self):
+        self.request()
+        self.problem()
+        self.assertTrue(self.apply())
+        with flows.edit_flow(self.flow) as info:
+            info['publish'] = {'stayed_draft': True}
+        self.solve()
+        self.assertTrue(self.apply())
+        self.assertEqual((self.host.draft, flows.load_flow(self.flow)['publish']), (False, {}))
+
     def test_a_request_that_must_stay_a_draft_loses_the_part_only(self):
         self.request(draft=True)
         self.problem()

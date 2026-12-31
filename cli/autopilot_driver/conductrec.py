@@ -10,7 +10,7 @@ asks no answered prompt again:
     design_session  the design session of the flow that the conductor reads
     superseded      the design sessions that `Start the design again` replaced
     handled         prompt key: the decision ref or the question id of that prompt
-    check, explain  the `design check` verdict and the path of `epic-explain.md`
+    check           the `design check` verdict with the blob of the epic
     review_qid      the design-review question
     ask             the open driver question of the conductor: {qid, why, session}
     stories         story id: the story record of the story stages (Story 11, `story`); a simple
@@ -25,7 +25,8 @@ asks no answered prompt again:
                         superseded    the plan sessions that `Plan again` replaced; of a
                                       simple flow also the path of its given plan file
                         ask           the open driver question of the story: {qid, why, session}
-                        limit_rule    the run that the rule `skip-review` started again
+                        limit_rule    the run that the rule `skip-review` started again, in
+                                      an older CLI
                         rebuilt       true for a story that `flow rebuild` found started, until
                                       it starts again or gets `Plan again`: its branch is read
                                       before a plan session starts (`conductstart.continues`)
@@ -74,8 +75,12 @@ asks no answered prompt again:
     epic            the end of the epic (Story 12): {pr: its pull request, ask: the open driver
                     question of the epic step, {qid, why}, synced: {head, t} of the last sync of the
                     base, base_since: the head where the count of the base merges starts
-                    (`epicsync.base_merges`), dirty: the files that hold the gate (`epicdirty`),
-                    refused: the question of the last publish with no try left}
+                    (`epicsync.base_merges`), last_merge: {end: the count `ends` of flow.json, due,
+                    head} of the one more base merge that the last look of this end gets at the limit
+                    (`conductepicend`; due: `base` did not make it yet; head: the epic head before
+                    it, only while it is due), dirty: the files that
+                    hold the gate (`epicdirty`), refused: the question of the last publish with no
+                    try left, tried: the start of that publish}
     changes         story id: how far the conductor is with the change requests of the story
                     (Story 13, `change`; the changes are in `changes.jsonl`):
                         wanted        the change ids that the story has to get. A change for the
@@ -160,13 +165,13 @@ STATES = ('running', 'waiting', 'done', 'stopped')
 FINAL = ('done', 'stopped')  # a record that no restart continues
 DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step': None,
             'design_session': None, 'superseded': [], 'handled': {}, 'check': None,
-            'explain': None, 'review_qid': None, 'ask': None, 'stories': {}, 'epic': None,
+            'review_qid': None, 'ask': None, 'stories': {}, 'epic': None,
             'changes': {}, 'commits': {}, 'taken': {}, 'given_up': None,
             'stop_reason': None, 'halt_point': None, 'restarts': 0, 'restart_mark': None,
             'refused': None, 'updated': None}
 # the step fields: a start of the conductor that changes none of them made no progress
 PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled', 'check',
-            'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes', 'commits', 'taken',
+            'review_qid', 'ask', 'stories', 'epic', 'changes', 'commits', 'taken',
             'given_up')
 DESIGN = 'design'  # the subject of the design stage in `taken` and `given_up`: it has no story
 STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow

@@ -9,7 +9,7 @@ from .common import one_line
 from .flows import DONE, story_label
 from .timing import clock, NOT_ASKED
 
-FLOW_DONE = 'FLOW done · write the final report, if it is not written · start no new watcher'
+FLOW_DONE = 'FLOW done · start no new watcher'
 
 
 def tag(meta, info=None, waiting_qid=None):
@@ -57,6 +57,7 @@ def question_lines(q):
     mark = ' · REPLAY (shown to an earlier chat)' if q.get('replay') else ''
     mark += ' · REPOST (no reply yet: show it again)' if q.get('reminder') else ''
     mark += ' · NOT SHOWN (reported before, never shown)' if q.get('not_shown') else ''
+    mark += ' · CHANGED (its file changed: show the new text)' if q.get('changed') else ''
     about = f", {q['story']}" if q.get('story') else ''
     lines = [f"QUESTION {qid} (from {q['from']}{about}, {q['kind']}){mark} · {when}"]
     if q.get('shown'):
@@ -155,7 +156,7 @@ def news_lines(out, block=False):
         lines.append('FLOW opened again: it has new work' if change['from'] == DONE
                      else f"FLOW {change['from']} → {change['to']}")
     shown = progress_lines(out)[0]
-    lines += updateblock.block_lines(shown) if block else shown
+    lines += updateblock.block_lines(shown, flow=True) if block else shown
     for q in out.get('closed') or []:
         if q.get('accept_error'):
             lines.append(f"! {q['qid']}: the epic was not accepted: {q['accept_error']}")
@@ -186,6 +187,8 @@ def flow_text(out):
     lines = [' · '.join(head), *news_lines(out, block=True), *wake_lines(out)]
     if out.get('question'):
         lines += question_lines(out['question'])
+    if out.get('report_line'):  # one time for each end of the flow (`reportline`)
+        lines.append(out['report_line'])
     if out.get('state') == DONE:
         lines.append(FLOW_DONE)
     elif out.get('heartbeat'):

@@ -17,8 +17,8 @@ sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    account, acctswitch, chataccount, cli, common, conductlaunch, conductrec, flows, journal,
-    questions, recover, recovertext)
+    account, acctswitch, chataccount, cli, common, conductlaunch, conductrec, flows, guard, journal,
+    qcontext, questions, recover, recoverask, recovertext)
 from test_autopilot_flows import DESIGN, git  # noqa: E402
 from test_autopilot_flowwatch import FlowState, dead_pid  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
@@ -504,6 +504,187 @@ class KeptItems(Recover):
         self.check(self.one(self.flow), action='resume', session=d, command=f'AP resume {d}')
         self.change(d, 'state.json', status='done')
         self.assertIn('no conductor runs it', self.none(self.flow))
+
+    def test_a_report_model_gives_no_item_and_hides_no_lost_run(self):
+        run = self.add_session(self.flow)
+        for status in ('running', 'failed', 'stopped'):  # `running`: a lost one
+            with self.subTest(status=status):
+                self.add_session(self.flow, kind='report', status=status, age=60)
+                self.check(self.one(self.flow), action='resume', session=run)
+        self.add_session(self.flow, kind='report', live=True, age=60)  # no `watch` item
+        self.check(self.one(self.flow), action='resume', session=run)
+        self.change(run, 'state.json', status='done')
+        self.assertIn('no conductor runs it', self.none(self.flow))
+
+
+class BlockedQuestions(Recover):
+    """`flow recover` asks the owner about each `blocked` item, one time."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow = self.simple()
+        self.write(PLAN, OPEN_PLAN)
+        git(self.repo, 'add', '.')
+        git(self.repo, 'commit', '-qm', 'add the plan')
+        self.run_id = self.add_session(self.flow, status='stopped')
+
+    def go(self):
+        """The result of the command, and the questions of the flow after it."""
+        return recovertext.repaired_plan(self.flow), flows.flow_questions(self.flow)
+
+    def test_a_blocked_item_gets_one_question_with_its_details_and_its_context(self):
+        out, [q] = self.go()
+        [item] = out['items']
+        self.assertEqual((item['question'], q['from'], q['decision']), (q['qid'], 'driver', 'recovery'))
+        self.assertEqual((q['question'], q['options'], q['recommend']['choice']), (
+            f'session {self.run_id} was stopped. Does this work go on?',
+            ['Go on with this work', 'Not now: leave it as it is'], 2))
+        self.assertIn('Nothing changes', q['context']['effects'][1])
+        self.assertIn('so nothing changes', q['context']['no_reply'])
+        details = Path(q['details_file']).read_text(encoding='utf-8')
+        for part in (item['why'], recoverask.YES_STEP, self.run_id, '`autopilot flow recover --flow'):
+            self.assertIn(part, details)
+        self.assertIn(f'The step (the details file has the full paths): {recoverask.YES_STEP}',
+                      questions.shown(q['qid'])['text'])
+        self.assertIn(f"the question of this step: {q['qid']}", recovertext.recover_text(out))
+        again, found = self.go()  # it is open
+        self.assertEqual((again['items'][0]['question'], len(found)), (q['qid'], 1))
+        self.assertEqual(len(list(common.flow_dir(self.flow).glob('blocked-*.md'))), 1)
+
+    def lose_folder(self):
+        """The session needs a step of the owner: its folder is gone."""
+        gone = self.repo / 'gone'
+        self.change(self.run_id, 'session.json', repo=str(gone))
+        return gone
+
+    def test_not_now_of_the_owner_ends_the_questions_and_done_or_a_timer_does_not(self):
+        self.lose_folder()
+        _out, [q] = self.go()
+        self.assertEqual(q['options'], [qcontext.DONE, qcontext.NOT_NOW])
+        questions.answer(q['qid'], choice=1)  # `Done`, but the item is still there
+        _out, found = self.go()
+        self.assertEqual(len(found), 2)
+        self.assertEqual(Path(found[1]['details_file']).name, 'blocked-2.md')
+        questions.settle(found[1], found[1]['recommend'], 'auto', 'no reply')  # the owner was away
+        out, found = self.go()
+        self.assertEqual((len(found), out['items'][0]['question']), (3, found[2]['qid']))
+        questions.answer(found[2]['qid'], choice=2)
+        out, found = self.go()
+        self.assertEqual((len(found), out['items'][0]['declined']), (3, True))
+        text = recovertext.recover_text(out)
+        self.assertIn(f"the user wants no change now ({found[2]['qid']}): do nothing", text)
+        self.assertNotIn('the question of this step', text)
+        self.edit_flow_json(self.flow, superseded=[found[2]['qid']])  # `flow resume`: ask again
+        self.assertEqual(len(self.go()[1]), 4)
+
+    def test_go_on_gives_the_resume_of_the_stopped_session(self):
+        _out, [q] = self.go()
+        questions.answer(q['qid'], choice=1)
+        out, found = self.go()
+        [item] = out['items']
+        self.check(item, action='resume', command=f'AP resume {self.run_id}')
+        self.assertIn('the user wants it to go on', item['why'])
+        self.assertIn(f'run here: AP resume {self.run_id}', recovertext.recover_text(out))
+        self.assertEqual(len(found), 1)
+
+    def test_another_reason_is_another_question_with_no_local_path_and_no_secret(self):
+        self.go()
+        gone = self.lose_folder()
+        _out, [_old, q] = self.go()
+        self.assertIn('the folder <local path> of the session is gone', q['question'])
+        self.assertIn('make this folder again (git worktree add), then run autopilot flow recover',
+                      q['context']['step'])
+        self.assertNotIn(str(self.repo), json.dumps(q['context']))
+        self.assertIn(str(gone), Path(q['details_file']).read_text(encoding='utf-8'))
+        item = {'action': 'blocked', 'step': '2', 'story': 'Story 2', 'stage': 'run', 'session': None,
+                'why': 'it needs token=abc123secret', 'user_step': 'Set token=abc123secret again.'}
+        recoverask.ask_user({'flow': self.flow, 'items': [item]})
+        q = flows.flow_questions(self.flow)[-1]
+        self.assertEqual((q['qid'], q['context']['happened'][:26]),
+                         (item['question'], 'The work of story 2 stoppe'))
+        self.assertNotIn('abc123secret', json.dumps(q)
+                         + Path(q['details_file']).read_text(encoding='utf-8'))
+
+    def test_a_quiet_flow_and_a_side_task_get_no_question(self):
+        item = {'action': 'blocked', 'step': None, 'story': None, 'stage': 'run', 'why': 'x',
+                'user_step': 'y', 'session': None}
+        recoverask.ask_user({'flow': self.flow, 'items': [dict(item, side='t1')]})
+        for state in flows.QUIET_STATES:
+            self.edit_flow_json(self.flow, state=state)
+            out = recoverask.ask_user({'flow': self.flow, 'items': [dict(item)]})
+            self.assertNotIn('question', out['items'][0])
+            self.assertEqual(flows.load_flow(self.flow)['state'], state)
+        self.assertEqual(flows.flow_questions(self.flow), [])
+        self.assertEqual(list(common.flow_dir(self.flow).glob('blocked-*')), [])
+
+    def test_a_queue_that_refuses_keeps_the_item(self):
+        with unittest.mock.patch.object(questions, 'add',
+                                        side_effect=questions.QuestionError('the queue is full')):
+            out, found = self.go()
+        self.assertEqual((out['items'][0]['action'], found), ('blocked', []))
+        self.assertIn('a question for the user is missing: the queue is full',
+                      recovertext.recover_text(out))
+        self.assertEqual(self.go()[0]['items'][0]['question'], flows.flow_questions(self.flow)[0]['qid'])
+
+    def test_a_busy_lock_keeps_the_item_and_asks_nothing(self):
+        with common.file_lock(common.flow_dir(self.flow) / 'recover.lock'), \
+                unittest.mock.patch.object(recoverask, 'LOCK_S', 0):
+            out, found = self.go()
+        self.assertEqual((out['items'][0]['action'], found), ('blocked', []))
+        self.assertIn('question_error', out)
+
+
+class ConductedFlow(Recover):
+    """A live conductor follows a lost session, and the watchdog restarts it. So the flow gives an item
+    only for a session that waits for a step of the owner."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow = self.epic()
+        self.story(self.flow, '1', 'running')
+        conductrec.update(self.flow, state='running', pid=os.getpid(), token=common.own_token())
+        self.write(PLAN, OPEN_PLAN)
+        git(self.repo, 'add', '.')
+        git(self.repo, 'commit', '-qm', 'add the plan')
+        self.run_id = self.add_session(self.flow, step='1')
+        guard.write(self.sdir(self.run_id), {'branch': self.branch, 'branches': []})
+
+    def item(self):
+        [item] = recovertext.repaired_plan(self.flow)['items']
+        self.assertEqual((item['action'], item['step'], item['session']),
+                         ('blocked', '1', self.run_id))
+        [q] = [q for q in flows.flow_questions(self.flow) if flows.unanswered(q)]
+        self.assertEqual(q['qid'], item['question'])
+        return item, q
+
+    def test_a_lost_session_that_the_watchdog_restarts_gives_no_item(self):
+        self.assertIn('its conductor runs it', self.none(self.flow))
+
+    def test_a_session_that_ended_is_work_of_the_conductor(self):
+        for status in ('stopped', 'failed'):
+            self.change(self.run_id, 'state.json', status=status)
+            self.assertIn('its conductor runs it', self.none(self.flow))
+
+    def test_a_folder_on_another_branch_gives_the_question(self):
+        guard.write(self.sdir(self.run_id), {'branch': 'story-1', 'branches': []})
+        item, q = self.item()
+        self.assertIn('not on story-1', item['why'])
+        self.assertEqual(q['options'][0], qcontext.DONE)
+        self.edit_flow_json(self.flow, state='pausing')  # a held flow gives none
+        self.assertEqual(recovertext.repaired_plan(self.flow)['items'], [])
+
+    def test_a_refused_restart_gives_the_question_and_go_on_resumes(self):
+        guard.write(self.sdir(self.run_id), {'branch': self.branch, 'branches': [],
+                                             'refused': 'the watchdog has another login'})
+        item, q = self.item()
+        self.assertIn('its restart was refused: the watchdog has another login', item['why'])
+        questions.answer(q['qid'], choice=1)
+        [item] = recovertext.repaired_plan(self.flow)['items']
+        self.check(item, action='resume', command=f'AP resume {self.run_id}')
+
+    def test_a_cut_stop_gives_the_question(self):
+        common.write_json(self.sdir(self.run_id) / 'inbox' / '1.json', {'stop': True})
+        self.assertIn('holds a stop request', self.item()[0]['why'])
 
 
 if __name__ == '__main__':

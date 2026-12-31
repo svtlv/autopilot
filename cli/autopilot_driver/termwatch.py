@@ -24,13 +24,12 @@ The end of a watch is its exit code: 0 for a done flow, for `Ctrl+C` and for a t
 stopped or paused flow, for an epic that cannot start and for an epic that ended with a story that is
 not done.
 
-Layer: it imports `conductrec`, `flowcmd`, `flowdone`, `flows`, `flowtext`, `flowwatch`, `qshow`,
-`questions`, `report`, `termlease` and `termreport`.
+Layer: it imports `flowcmd`, `flowdone`, `flowgroup`, `flows`, `flowtext`, `flowwatch`, `qshow`,
+`questions`, `reportgroup`, `termlease`, `termreport` and `termtext`.
 """
 import contextlib
 import os
 import queue
-import re
 import shutil
 import sys
 import threading
@@ -41,11 +40,11 @@ except ImportError:  # Windows
     termios = None
 
 from . import (
-    common, conductrec, flowcmd, flowdone, flowwatch, qshow, questions, report, termlease,
-    termreport)
+    common, flowcmd, flowdone, flowwatch, qshow, questions, reportgroup, termlease, termreport,
+    termtext)
 from .flows import (
-    DONE, flow_questions, FlowError, load_flow, PENDING, QUIET_STATES, requeue_command, require_flow,
-    unanswered)
+    DONE, flow_questions, FlowError, load_flow, PENDING, QUIET_STATES, require_flow, unanswered)
+from .flowgroup import unfinished
 from .flowtext import news_lines, place_parts, wake_lines
 
 TERM_POLL_S = float(os.environ.get('AUTOPILOT_TERM_POLL_S', 30))  # the longest `flow_next` call
@@ -56,8 +55,6 @@ PROMPT = '> '
 # the events of the main loop
 REPORT, LINE, NO_INPUT, INTERRUPT, TAKEOVER, FAILED = (
     'report', 'line', 'no input', 'interrupt', 'takeover', 'failed')
-# a command in a text for the chat: `AP` is the short name of the launcher in the skill
-CHAT_COMMAND_RE = re.compile(r'\bAP (?=(?:flow|resume|stop|question|design|publish|run|side) )')
 
 # the triage question of the chat ("Start the Flow" in `orchestrator.md`), with a fixed reason
 TRIAGE = {
@@ -97,20 +94,6 @@ def triage_step(flow):
         if (load_flow(flow) or {}).get('kind') != PENDING:
             return None  # the chat recorded it in this moment
         return {'refused': str(exc)}
-
-
-def unfinished(flow):
-    """The stories that are not done, {id: state}, of an epic that ended: its flow is `done`, or an
-    older conductor ended and left the flow `active`. Else {}. The record is read first: a conductor
-    ends the flow before it."""
-    record = (conductrec.read(flow) or {}).get('state')
-    info = load_flow(flow) or {}
-    if info.get('kind') != 'complex' or info.get('state') != DONE and (
-            record != 'done' or info.get('state') in QUIET_STATES
-            or flowdone.live_sessions(flow)):  # the user resumed a run
-        return {}
-    return {sid: step.get('state') for sid, step in (info.get('steps') or {}).items()
-            if step.get('state') != 'done'}
 
 
 class Watcher:
@@ -274,7 +257,7 @@ class Watcher:
         """Print a question. `question shown` starts its timer, the first time only, and gives the
         text with the recommended answer and the time of the default."""
         qid = q['qid']
-        if q['reminder'] and qid == self.asked:
+        if q['reminder'] and qid == self.asked and not q.get('changed'):
             self.say(f'Reminder: question {qid} still waits for you. '
                      + qshow.default_line(q['default_in_s']))
             return
@@ -348,19 +331,14 @@ class Watcher:
         return 0
 
     def finish(self, state):
-        """Print the final report, and mark the flow as reported. The exit code is 0 only for a flow
-        that is done with no open problem."""
+        """Print the final report, as the command `report` prints it: with the other flows of the
+        group when none of them runs. Mark this flow as reported, and no other one: each has its own
+        watcher. The exit code is 0 only for a flow that is done with no open problem."""
         self.asked = None
-        self.say('', termreport.render(report.report_data(self.flow), load_flow(self.flow)))
-        left = unfinished(self.flow)
-        if left:
-            self.say('The epic ended, but these stories are not done: '
-                     + ', '.join(f'{sid} ({why})' for sid, why in left.items())
-                     + '. Correct the cause, then queue a story again: '
-                     + requeue_command(self.flow, '<id>'))
+        self.say('', reportgroup.text(self.flow))
         flowdone.mark_flow(self.flow)
         whole = (load_flow(self.flow) or {}).get('result') != flowdone.INCOMPLETE
-        return 0 if state == DONE and whole and not left else 1
+        return 0 if state == DONE and whole and not unfinished(self.flow) else 1
 
     # --- the screen
 
@@ -375,7 +353,7 @@ class Watcher:
             self.out.write('\r' + ' ' * ((shutil.get_terminal_size().columns or 80) - 1) + '\r')
         for text in texts:
             for line in text.split('\n'):
-                line = CHAT_COMMAND_RE.sub('autopilot ', termreport.safe(line))
+                line = termreport.CHAT_COMMAND_RE.sub('autopilot ', termtext.safe(line))
                 self.out.write(line.rstrip() + '\n')
         if terminal and self.asked and self.input:
             self.out.write(PROMPT)

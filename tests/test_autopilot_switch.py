@@ -196,6 +196,18 @@ class Detect(SwitchCase):
         self.assertEqual(self.files(), before)
 
 
+    def test_a_report_model_stays_on_its_account_and_hides_no_other_session(self):
+        flow = self.one('A', 'B', kind='report')
+        self.assertEqual(acctswitch.detect(flow)['moves'], [])
+        self.poll(flow)
+        self.assertEqual((self.stops, self.outcomes(flow), self.settled(flow)), ([], {}, True))
+        # the report model is newer, and neither session is of a story
+        self.session('s0', self.profile('A'), at=5, kind='plan', lost=True, flow=flow)
+        self.poll(flow)
+        self.assertEqual((self.stops, self.outcomes(flow)), ([], {'s0': 'moved'}))
+        self.assertEqual(self.resumes, ['s0'])
+
+
 class Refused(SwitchCase):
     """blocked, held, failed and ended."""
 
@@ -455,6 +467,16 @@ class NoLostReport(WatchCase):
         self.errors.clear()
         self.assertEqual(self.lost(flow), [])
         self.assertFalse(acctswitch.in_move(flow, 's1'))
+
+
+    def test_a_lost_report_model_is_no_news(self):
+        for kind, lost in (('run', ['s1']), ('report', [])):
+            with self.subTest(kind=kind):
+                flow = self.one('A', flow=f'flow-{kind}', lost=True, kind=kind)
+                self.use('A')
+                text = self.flow_next(flow)
+                self.assertEqual([s['session'] for s in self.report['lost']], lost)
+                self.assertEqual('LOST session s1' in text, bool(lost))
 
 
 class Next(WatchCase):

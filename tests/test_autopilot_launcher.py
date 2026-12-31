@@ -45,16 +45,19 @@ SCRIPT_USES = {
     ('endpass', 'clean_up'): 'the child `AP flow cleanup --no-host` before the last end of the flow',
     ('endpass', 'stop_on_answer'): 'the child `AP flow stop` after a stop answer of the user',
     ('endpass', 'settle_stopped'): 'the child `AP flow status` after that stop, with no lock held',
+    ('endpass', 'end_report'): 'the child `_report_end` of a report model, when the flow ends',
     ('endpass', 'stop_session'): 'the child `AP stop` of a session, when the flow ends',
     ('jobs', 'reexec_supervisor'): 'the detached supervisor of a session',
     ('probe', 'start_dummy'): 'the beat command of a probe',
     ('qnudge', 'launch'): 'the detached nudge of a question',
     ('qnudge', 'launch_timer'): 'the detached nudge of a timer',
+    ('reportline', 'end_stop'): 'the child `AP flow status` of the watchdog that ends a stop with no chat',
     ('sessions', 'write_shims'): 'the fzf and editor shims run the entry file with this Python',
     ('sessionlaunch', 'start_job'): 'the detached supervisor of a session',
     ('watchdog', 'child'): 'one child command of the watchdog',
     ('watchdogjob', 'own_job'): 'the job record names the Python and the entry file',
     ('watchdogjob', 'session_start'): 'the detached `watchdog ensure`',
+    ('updates', '<module>'): 'the path that names the install way of the CLI; it starts no process',
 }
 # LAUNCHER only in text for the user and in hooks: never in an argument list or a subprocess call.
 LAUNCHER_USES = {

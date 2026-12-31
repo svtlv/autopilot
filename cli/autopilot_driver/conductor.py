@@ -10,8 +10,8 @@ it through `conductlaunch` when a flow gets its kind. A SIMPLE flow goes to `con
          ▼                                         design check ──► not ready: design-format
     driver question: Stop the flow |                    │ ready                decision model
                      Start the design again             ▼
-                                            epic-explain.md, design-review question
-                                                        │ yes            │ no, cancelled
+                                            design-review question (conductreview)
+                                                        │ yes            │ no
                                                         ▼                ▼
                                                   design start      the stop path
                                                         │           (record stopped)
@@ -38,24 +38,21 @@ Rules:
 - A start by the watchdog (`conductwatch`) continues at the step of the record: the same design
   session (also after its resume), prompts, decisions and review question. It runs `design start`
   only when its journal has not finished (`designstart.finished`).
-- It never guesses a file (open question 7): a session that ends with no result line or with no
-  file gets one driver question with fixed text and ids only.
+- It never guesses a file: a session that ends with no result line or no file gets one driver question.
 - A flow that no chat watches still ends (Story 14): each pass of an active flow runs
   `qnudge.unwatched`. With no live `flow next` and no watch in the watch gap, it starts the
   timer of the head question, and the sweep takes its recommendation at the deadline.
 - Each open question has a last deadline (`answer_wait`), also one with no recommendation or with no
   timer: each pass runs `askdeadline.expire` first.
 - The process of a quiet flow ends. One exception: after `flow stop --after-task` it stays while a
-  live runner waits on a question of the queue (`runner_waits`), and `qnudge.unwatched` starts its
-  timer when no chat watches.
+  live runner waits on a question of the queue (`runner_waits`), and `qnudge.unwatched` runs.
 - The stop path saves the continuation point (`conductrec.save_point`), writes the record `stopped`,
   releases the claim and the lease, and only then calls `flowcmd.stop_flow`, which waits for no
   active claim. Only an answer `by user` runs it for a question of the design stage (`conductstop`,
   Story 14).
-- The answer `Keep the flow paused` of the owner, to the question of a stopped run, runs `flow
-  pause` (`pause`).
-- A `pausing` flow (`flow pause`) ends the process too, with the record as it is.
-  `flowcmd.settle_stop` makes it `paused` when no runner is left.
+- The answer `Keep the flow paused` to the question of a stopped run calls `pause`. A `pausing` flow
+  ends the process too, with the record as it is, and `flowcmd.settle_stop` makes it `paused`.
+- Each active pass looks at the report model first (`reportmodel.watch`), but not in the end pass.
 - A process of the end pass (`endpass`, `--by end-pass`) has the field `given_up` from its start, so
   each pass does the end of the flow only. After a requeue, the same process goes on as the conductor.
 - The questions of the design stage recommend the option that goes on. A timer takes it one time for
@@ -64,11 +61,10 @@ Rules:
   prompt of the design session that nobody answered ends the same way.
 
 Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
-`conductheal`, `conductlaunch`, `conductlease`, `conductprompt`, `conductrec`, `conductsimple`,
-`conductstop`, `conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`,
-`flowdone`, `flowend`, `flowresume`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simpleend`,
-`simplestory`,
-`watch` and `watchdogjob`. Only `conductentry` imports it.
+`conductheal`, `conductlaunch`, `conductlease`, `conductprompt`, `conductrec`, `conductreview`,
+`conductsimple`, `conductstop`, `conductstory`, `decide`, `designsession`, `epicexplain`, `flowcmd`,
+`flowdone`, `flowend`, `flowresume`, `flows`, `guard`, `qnudge`, `questions`, `reportmodel`, `retry`,
+`simpleend`, `simplestory`, `watch` and `watchdogjob`. Only `conductentry` imports it.
 """
 import contextlib
 import io
@@ -78,9 +74,9 @@ import time
 
 from . import (
     askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlaunch,
-    conductlease, conductprompt, conductrec, conductsimple, conductstop, conductstory, decide, design,
-    designsession, designstart, epicexplain, flowcmd, flowdone, flowend, flowresume, flows, guard,
-    qnudge, questions, retry, simpleend, simplestory, watchdogjob)
+    conductlease, conductprompt, conductrec, conductreview, conductsimple, conductstop, conductstory,
+    decide, designsession, epicexplain, flowcmd, flowdone, flowend, flowresume, flows, guard, qnudge,
+    questions, reportmodel, retry, simpleend, simplestory, watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -92,7 +88,6 @@ FORMAT_EVENT = 'design-format'
 RESULT_EVENT = 'design-written'  # the event of the result line of a design session
 ENDED = ('done', 'failed', 'stopped')
 STOP_FLOW, TRY_AGAIN, DESIGN_AGAIN = 'Stop the flow', 'Try again', 'Start the design again'
-REJECTED = 'epic rejected'
 DESIGN_DRAFT = ('draft', conductprompt.DESIGN.draft_key, 'answered')  # kind, decision, state
 DECISION_STOPPED = conductprompt.STOP_REASON
 ASK_KEY = conductprompt.DRIVER_KEY  # the decision key of a driver question of the conductor
@@ -195,6 +190,7 @@ class Conductor:
         note(self.flow, f'the conductor started (by {self.by})',
              'it ends the flow and runs no stage' if self.by == conductlaunch.END
              else simplestory.DRIVER_RUNS.get(kind))
+        reportmodel.begin_conductor(self.flow)
         self.leases.hold('flow conduct')
         try:
             while True:
@@ -223,6 +219,7 @@ class Conductor:
                 flowcmd.settle_stop(self.flow)  # `paused` when no runner of it is left
             if (info or {}).get('state') == flows.DONE:  # `AP publish` ends a flow with a question
                 questions.cancel(self.flow)  # nobody acts on an answer now
+                reportmodel.halt(self.flow)  # nor on the text of a model with no supervisor
                 if info.get(flowdone.FINAL) and rec and rec.get('state') not in conductrec.FINAL:
                     # its request still has the list of problems
                     if simplestory.is_simple(info):
@@ -239,6 +236,8 @@ class Conductor:
         rec = conductrec.read(self.flow) or conductrec.update(self.flow)
         if rec['state'] in conductrec.FINAL:
             return self.result(rec['state'])
+        if not rec.get('refused'):
+            reportmodel.watch(self.flow)
         if rec.get('given_up'):  # before each start and question: the flow has its end only
             return simpleend.end(self, rec, info) if simplestory.is_simple(info) \
                 else flowend.end(self, rec['given_up'])
@@ -255,9 +254,9 @@ class Conductor:
             changeapply.route(self, rec, info)  # before a story starts: its text gets the changes
             return conductstory.conduct(self, rec, info)
         if rec.get('step') == 'start':
-            return self.start_epic(rec, info)
+            return conductreview.start_epic(self, rec, info)
         if rec.get('review_qid') or (rec.get('check') or {}).get('verdict') == 'ready':
-            return self.review(rec)
+            return conductreview.review(self, rec)
         if (rec.get('check') or {}).get('file'):
             return self.check(rec)
         return self.design(rec)
@@ -295,7 +294,7 @@ class Conductor:
         waiting = st.get('waiting') if status == 'waiting' else None
         conductprompt.catch_up(self.flow, rec, newest, waiting)
         if self.draft_rejected(rec):
-            return self.stop(REJECTED)
+            return self.stop(conductreview.REJECTED)
         if changeapply.to_design_session(self.flow, sid, newest, waiting, rec):
             return None  # the draft got the change requests of the user, not a queue question
         if waiting and not answer_pending(sdir, st):
@@ -334,7 +333,7 @@ class Conductor:
             problem = conductprompt.problem_of(exc, out.getvalue())
             sys.stdout.write(out.getvalue())
             note(self.flow, 'the conductor could not start the design session', problem)
-            self.ask(rec, 'start')
+            self.ask(rec, 'start', error=problem)
             return None
         sys.stdout.write(out.getvalue())
         note(self.flow, f'the conductor started the design session {sid}',
@@ -376,9 +375,10 @@ class Conductor:
                     return None  # the critical question of the model waits for the user
                 if chosen(q):
                     answered = (q.get('question') or '', chosen(q))
-        verdict = design.check_design(path)
+        verdict = conductreview.check_epic(path)
         if verdict['verdict'] == 'ready':
-            conductrec.update(self.flow, step='explain', check=dict(chk, verdict='ready'))
+            conductrec.update(self.flow, step='explain',
+                              check=dict(chk, verdict='ready', blob=verdict['blob']))
             return None
         subject = format_subject(rec)
         new = find_format(self.flow, subject, after=ref) \
@@ -406,7 +406,7 @@ class Conductor:
         if not conductstop.retry(self.flow, None, q, view):  # only the user stops the flow
             return conductstop.stop_story(self, None, DECISION_STOPPED, q)
         chk, subject = dict(rec['check']), format_subject(rec)
-        verdict = design.check_design(self.epic_path(chk['file']))
+        verdict = conductreview.check_epic(self.epic_path(chk['file']))
         new = find_format(self.flow, subject, after=view['ref']) \
             or self.start_format(subject, verdict)
         if new is None:
@@ -417,103 +417,21 @@ class Conductor:
              f'{conductprompt.RETRY}', decision=new)
         return None
 
-    # the design review -----------------------------------------------------------------------
-
-    def review(self, rec):
-        """Write the explanation, ask the design-review question once and act on its answer."""
-        self.leases.claim('design-review')
-        rel = rec['check']['file']
-        path = self.epic_path(rel)
-        explain = rec.get('explain')
-        if not explain:
-            explain = epicexplain.write_explain(self.flow, rel)
-            conductrec.update(self.flow, explain=explain, stage='design-review', step='review')
-        qid = rec.get('review_qid') or self.find_review(path)
-        if qid is None:
-            if not path.is_file():
-                return self.ask(rec, 'recovery', rec.get('design_session'))
-            if decide.flow_quiet(self.flow):  # right before: questions.add reopens a done flow
-                return self.result('quiet', reason='the flow is quiet')
-            qid = questions.add(**epicexplain.design_question(self.flow, rel, explain))['qid']
-        if rec.get('review_qid') != qid:
-            conductrec.update(self.flow, review_qid=qid, stage='design-review', step='review',
-                              state='waiting')
-            note(self.flow, f'asked the design-review question {qid}',
-                 'the epic passed design check', question=qid)
-        q = find_question(self.flow, qid)
-        if q is not None and flows.unanswered(q):
-            return None
-        if chosen(q) == 'yes':
-            conductrec.update(self.flow, step='start', state='running')
-            return None
-        return self.stop(REJECTED)
-
-    def find_review(self, path):
-        """The qid of the design-review question of this revision of the epic, or None."""
-        try:
-            blob = design.blob_hash(path.read_bytes())
-        except OSError:
-            return None
-        old = conductrec.superseded(self.flow)
-        for q in flows.flow_questions(self.flow):
-            if q.get('from') == epicexplain.SENDER and q.get('question') == epicexplain.QUESTION \
-                    and (q.get('design_review') or {}).get('blob') == blob \
-                    and q.get('state') not in ('cancelled', 'stale') and q['qid'] not in old:
-                return q['qid']
-        return None
-
-    def start_epic(self, rec, info):
-        """`design start` of the accepted epic (journaled), then the step `stories`."""
-        rel = rec['check']['file']
-        out = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out):  # a restart after its end runs it no more
-                if not designstart.finished(self.flow, rel):
-                    designstart.start_epic(self.flow, rel, cwd=info.get('repo'))
-        except (SystemExit, flows.FlowError, common.LockTimeout) as exc:
-            problem = conductprompt.problem_of(exc, out.getvalue())
-            note(self.flow, 'design start failed', problem)
-            if self.changed_since_review(rel, info):
-                return self.review_again(rel)
-            return self.ask(rec, 'design-start')
-        self.leases.release()  # the design claim; the story stages claim again
-        conductrec.update(self.flow, state='running', stage='stories', step='stories')
-        note(self.flow, 'the conductor ran design start: the stories are ready',
-             'the user accepted the epic')
-        return None
-
-    def changed_since_review(self, rel, info):
-        """True when the epic file differs from the revision that the user accepted: `design
-        start` refuses it, and `Try again` would fail the same way."""
-        accepted = (info.get('accepted_design') or {}).get('blob')
-        try:
-            data = self.epic_path(rel).read_bytes()
-        except OSError:
-            return False
-        return bool(accepted) and design.blob_hash(data) != accepted
-
-    def review_again(self, rel):
-        """The epic changed after the yes: check it again and ask the design-review question
-        for the new revision (`find_review` finds none for it)."""
-        conductrec.update(self.flow, step='check', state='running', explain=None,
-                          review_qid=None, check={'file': rel, 'verdict': None, 'decision': None})
-        note(self.flow, f'the epic {rel} changed after its approval',
-             'the conductor checks it again and asks the design-review question again')
-        return None
-
     # the driver questions of the conductor and the stop path -------------------------------
 
-    def ask(self, rec, why, sid=None):
+    def ask(self, rec, why, sid=None, error=None):
         """Ask the driver question `why` once (an open one with the same text is reused). When a timer
-        took its option before, no question comes, and the next pass ends the flow."""
+        took its option before, no question comes, and the next pass ends the flow. error: the error text
+        for its context; None: the one of the newest session of sid, when it failed."""
         if conductrec.is_taken(conductrec.read(self.flow), None, why):
             return conductgiveup.give_up(self, None, f'{ASKS[why][1]}; {conductgiveup.AGAIN}', why)
+        newest = sid and guard.newest(sid)
         qid = conductprompt.driver_question(self.flow, ask_text(why, self.flow, sid), *ASKS[why],
-                                            recommend=GO_ON)
+                                            recommend=GO_ON, why=why, session=newest, error=error)
         if qid is None:
             return self.result('quiet', reason='the flow is quiet')
         conductrec.update(self.flow, state='waiting', ask={
-            'qid': qid, 'why': why, 'session': sid, 'newest': sid and guard.newest(sid)})
+            'qid': qid, 'why': why, 'session': sid, 'newest': newest})
         return None
 
     def wait_ask(self, rec):
@@ -549,7 +467,7 @@ class Conductor:
                 old = ask.get('session')
                 if old and old not in saved['superseded']:
                     saved['superseded'].append(old)
-                saved.update(design_session=None, handled={}, check=None, explain=None,
+                saved.update(design_session=None, handled={}, check=None,
                              review_qid=None, stage='design', step=None)
             saved.update(ask=None, state='running')
             conductrec.answered(saved, None, ask.get('why'), by)
