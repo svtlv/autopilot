@@ -136,6 +136,7 @@ INTEGRATION = (
     'test_autopilot_flow_pause',
     'test_autopilot_flow_resume',
     'test_autopilot_publish_retry',
+    'test_autopilot_question_explain',
     'test_autopilot_recover',
     'test_autopilot_report',
     'test_autopilot_setup_cmd',

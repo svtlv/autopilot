@@ -4,20 +4,21 @@ decide question and the pull request body.
 The files are in the flow folder:
 
     plan-explain-<n>.md   the explanation of round n: one more for each `Revise the plan`
-    plan-round-<n>.md     the plan that this explanation describes
+    plan-round-<n>.md     the plan of round n as the owner saw it last
     pr-body.md            the text of the pull request
 
     plan file ─► write_explain ─► decide_question ─► (the run) ─► pr_body ─► `publish`
 
 Note: the driver writes the explanation before the question, and the body before the publish. Both
-read the plan file at that time.
+read the plan file at that time. A plan that changes while its question is open gets a new explanation
+of the same round (`qexplain`).
 
 The owner decides from the explanation alone, so it holds each part of the plan for the owner in
 full: the Overview, the Context, the parts of `OWNER_RE`, each task with its files and its steps,
 the tests, the run, the decisions made without the user, and the Post-Completion as the actions of
-the owner. From round 2, it also names what changed since the round before. It has a link to each
-other part of the plan. `qexplain` uses the same text for the draft of a plan, with no part about
-the run.
+the owner. From round 2, and for a plan that changed after the owner saw it, it also names what changed
+since the last explanation. It has a link to each other part of the plan. `qexplain` uses the same text
+for the draft of a plan, with no part about the run.
 
 The parts of a plan come from the grammar of the runner (`plancheck.parse_plan`) and from the form
 of the planner: its `##` sections, the `**Files:**` block of each task and the `Files involved`
@@ -399,7 +400,8 @@ def render(flow, info, path, rel, text, place=None, seen=None, story=simplestory
 
 
 def round_path(flow, n):
-    """The copy of the plan that the explanation of round n describes."""
+    """The copy of the plan of round n that the owner saw last (`qexplain.save_seen`). Before the
+    first show, it is the plan that the explanation of the round describes."""
     return common.flow_dir(flow) / ROUND.format(n)
 
 
@@ -410,23 +412,25 @@ def round_before(flow, n):
     return next((text for text in texts if text is not None), None)
 
 
-def write_explain(flow, plan, n, place):
+def write_explain(flow, plan, n, place, shown=False):
     """Write the explanation of the plan file for round n; returns its path as text.
 
     plan is absolute or relative to the repository of the flow, and place is the result of
     `place.implementation_place`. The same plan, place and decision log give the same bytes, so a
     conductor that starts again can write the file again. A missing or unreadable plan still gives
     a short file that says so. The copy of the plan is for the next round, which names its changes.
+    shown: the owner saw this round already. Its copy stays then, and the text names the changes since
+    that copy.
     """
     info = flows.load_flow(flow) or {}
     repo = info.get('repo') or '.'
     path, rel = Path(repo) / plan, Path(layout.repo_relative(repo, str(plan))).as_posix()
     text = read_text(path)
-    if text is not None:
+    if text is not None and not shown:
         common.atomic_write(round_path(flow, n), text)
     target = explain_path(flow, n)
     common.atomic_write(target, NOT_READ.format(f'plan {rel}', 'plan') if text is None else render(
-        flow, info, path, rel, text, place, round_before(flow, n)))
+        flow, info, path, rel, text, place, round_before(flow, n + 1 if shown else n)))
     return str(target)
 
 

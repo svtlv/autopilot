@@ -10,10 +10,11 @@ gives a short fixed line in its place, so the file is never empty. The fixed tex
 style; the text from the epic stays as the epic has it.
 
     epic file ──┐
-                ├─► write_explain ─► epic-explain.md ─► the design-review question
+                ├─► write_explain ─► epic-explain.md ─► the text of the design-review question
     epic-seen.md┘   (the copy of the epic that the owner saw last)
 
-Note: with a copy in `epic-seen.md`, the text also names what changed since that copy.
+Note: `questions.add` writes the file for each design-review question (`qexplain.begin`). With a copy in
+`epic-seen.md`, the text also names what changed since that copy. `question shown` writes this copy.
 
 Layer: it imports only `design`, `plancheck`, `ini`, `common` and `flows`.
 """
@@ -28,8 +29,7 @@ from .common import one_line, read_json, read_jsonl
 FILE = 'epic-explain.md'
 SEEN = 'epic-seen.md'  # the epic file as the owner saw it last
 QUESTION = 'Start the stories of this epic?'
-REASON = ('The epic passed design check. Read the explanation file before the answer. '
-          'A yes starts the first stories.')
+REASON = 'The epic passed design check. A yes starts the first stories.'
 SENDER = 'driver'
 GOAL_SENTENCES = 2
 GOAL_LIMIT = 400  # characters of one goal sentence
@@ -500,12 +500,13 @@ def write_explain(flow, epic_path):
     return str(target)
 
 
-def design_question(flow, epic_rel, details):
+def design_question(flow, epic_rel):
     """The keyword arguments of `questions.add` for the design-review question of the epic.
 
-    It is the same question as `question add --approve-design <epic> --details-file <details>
-    --decision design --recommend 1` (yes). A relative epic path is in the repository of the flow.
+    It is the same question as `question add --approve-design <epic> --decision design --recommend 1`
+    (yes): `questions.add` writes the explanation. A relative epic path is in the repository of the
+    flow.
     """
     return {'flow': flow, 'sender': SENDER, 'question': QUESTION, 'reason': REASON,
-            'decision': 'design', 'recommend': 1, 'details_file': str(details),
+            'decision': 'design', 'recommend': 1,
             'approve_design': str(resolve_epic(flow, epic_rel))}

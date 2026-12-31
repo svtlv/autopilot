@@ -144,18 +144,18 @@ Test rule (c9), for each task and each review fix:
 - Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout)
 - Create: `tests/test_autopilot_question_explain.py`
 
-- [ ] First, before new lines in `questions.py` (599 of 600 lines): move `QuestionError`, `design_review` and `question_story` to `qsource.py`. `questions.py` imports them again, so their callers do not change.
-- [ ] A start, implement or draft question stores `explain`: source, blob and file. `questions.add` writes it for each draft question, also the one of a decision model.
-- [ ] `plain_form` prints the full file before the question and its options. `open_block` stays short. The format problems of a draft stay in the question.
-- [ ] A changed epic while the start question is open: cancel the question, check the epic again, write the explanation again and ask again.
-- [ ] A changed plan or draft: write the explanation again. `flow next` reports the question again with the mark `CHANGED`.
-- [ ] `qexplain.refresh` finds the change: it compares the blob of the source with `explain.blob`. `conductprompt.py` calls it on each pass for a draft question, `simpledecide.py` for the implement question, and `question shown` calls it too.
-- [ ] The source of a draft is `edited_file`, the file that the user sees; with none, it is `draft_file`. When the two files differ, the text says that `accept` takes the draft with no edit.
-- [ ] When the source changed and no new explanation exists yet, the text prints one fixed line in place of the old explanation.
-- [ ] `question shown` saves the seen copy. `question add --approve-design` with no details writes the explanation itself. Remove the text that tells the chat to explain.
-- [ ] Add `conductreview.py` and `qsource.py` to the Code Layout diagram and table of `driver.md`.
-- [ ] Write tests: the printed start question holds the full explanation; a changed epic gives a new explanation and a new question; a second show holds it too; the same for implement and draft.
-- [ ] Run the unit run and `python3 -m unittest tests.test_autopilot_questions tests.test_autopilot_epic_scenario tests.test_autopilot_conductor tests.test_autopilot_conductor_simple tests.test_autopilot_simple_decide tests.test_autopilot_flowwatch tests.test_autopilot_termwatch`.
+- [x] First, before new lines in `questions.py` (599 of 600 lines): move `QuestionError`, `design_review` and `question_story` to `qsource.py`. `questions.py` imports them again, so their callers do not change.
+- [x] A start, implement or draft question stores `explain`: source, blob and file. `questions.add` writes it for each draft question, also the one of a decision model.
+- [x] `plain_form` prints the full file before the question and its options. `open_block` stays short. The format problems of a draft stay in the question.
+- [x] A changed epic while the start question is open: cancel the question, check the epic again, write the explanation again and ask again.
+- [x] A changed plan or draft: write the explanation again. `flow next` reports the question again with the mark `CHANGED`.
+- [x] `qexplain.refresh` finds the change: it compares the blob of the source with `explain.blob`. `conductprompt.py` calls it on each pass for a draft question, `simpledecide.py` for the implement question, and `question shown` calls it too.
+- [x] The source of a draft is `edited_file`, the file that the user sees; with none, it is `draft_file`. When the two files differ, the text says that `accept` takes the draft with no edit.
+- [x] When the source changed and no new explanation exists yet, the text prints one fixed line in place of the old explanation.
+- [x] `question shown` saves the seen copy. `question add --approve-design` with no details writes the explanation itself. Remove the text that tells the chat to explain.
+- [x] Add `conductreview.py` and `qsource.py` to the Code Layout diagram and table of `driver.md`.
+- [x] Write tests: the printed start question holds the full explanation; a changed epic gives a new explanation and a new question; a second show holds it too; the same for implement and draft.
+- [x] Run the unit run and `python3 -m unittest tests.test_autopilot_questions tests.test_autopilot_epic_scenario tests.test_autopilot_conductor tests.test_autopilot_conductor_simple tests.test_autopilot_simple_decide tests.test_autopilot_flowwatch tests.test_autopilot_termwatch`.
 
 ### Task 5: Each question holds its context
 

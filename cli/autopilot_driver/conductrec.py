@@ -10,7 +10,8 @@ asks no answered prompt again:
     design_session  the design session of the flow that the conductor reads
     superseded      the design sessions that `Start the design again` replaced
     handled         prompt key: the decision ref or the question id of that prompt
-    check, explain  the `design check` verdict and the path of `epic-explain.md`
+    check, explain  the `design check` verdict with the blob of the epic, and the path of
+                    `epic-explain.md`
     review_qid      the design-review question
     ask             the open driver question of the conductor: {qid, why, session}
     stories         story id: the story record of the story stages (Story 11, `story`); a simple

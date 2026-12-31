@@ -57,6 +57,7 @@ def question_lines(q):
     mark = ' · REPLAY (shown to an earlier chat)' if q.get('replay') else ''
     mark += ' · REPOST (no reply yet: show it again)' if q.get('reminder') else ''
     mark += ' · NOT SHOWN (reported before, never shown)' if q.get('not_shown') else ''
+    mark += ' · CHANGED (its file changed: show the new text)' if q.get('changed') else ''
     about = f", {q['story']}" if q.get('story') else ''
     lines = [f"QUESTION {qid} (from {q['from']}{about}, {q['kind']}){mark} · {when}"]
     if q.get('shown'):

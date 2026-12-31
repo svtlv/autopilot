@@ -456,8 +456,9 @@ def build_parser(description=None):
     s.add_argument('--session', help='the runner session whose prompt this question is')
     s.add_argument('--prompt', type=int, help='the ID of the open prompt of --session')
     s.add_argument('--approve-design', metavar='FILE',
-                   help='the design-review question of this epic file: a yes records its '
-                        'revision as accepted (design start takes only that revision)')
+                   help='the design-review question of this epic file, with its explanation: a '
+                        'yes records its revision as accepted (design start takes only that '
+                        'revision)')
     s.set_defaults(fn=cmd_question_add)
     s = question.add_parser('shown', help='the orchestrator showed the head question: its '
                                           'timer starts')

@@ -3,12 +3,13 @@
 The chat shows every timed question as plain text, as the last part of its last message. The
 driver builds that text (plain_form), so every host shows the same form. The user replies
 with a number or with words, and parse_reply reads the reply (question answer --reply).
-This module imports only common and timing: questions.py imports it, not the reverse.
+A question about a file has the full explanation of this file before its question line
+(`qsource.explanation`). The reply to an unclear answer and to `wait` has the form only.
+This module imports only common, qsource and timing: questions.py imports it, not the reverse.
 """
 import re
-from pathlib import Path
 
-from . import timing
+from . import qsource, timing
 from .common import DRAFT_ACTIONS, one_line, OTHER, YESNO
 
 MORE_MINUTES = 30  # what the reply `wait` adds
@@ -115,9 +116,12 @@ def how_to_answer(view, default_in_s):
     return how
 
 
-def plain_form(view, default_in_s):
-    """The text the chat shows for a question: it is the last part of the last message."""
-    lines = [f"Question {view['qid']}: {one_line(view['question'])}"]
+def plain_form(view, default_in_s, full=True):
+    """The text the chat shows for a question: it is the last part of the last message. full: with
+    the explanation of the file that the question is about, before the question."""
+    lines = [qsource.explanation(view['explain']), '', '---', ''] \
+        if full and view.get('explain') else []
+    lines.append(f"Question {view['qid']}: {one_line(view['question'])}")
     lines += numbered(view.get('options'))
     lines += [recommendation_line(view), default_line(default_in_s)]
     if view.get('edited_file'):
@@ -255,17 +259,3 @@ def unshown_warning(q, by, answer=None, reason=None):
     return (f"question {q['qid']} is critical and was never shown to the user: show every "
             'critical question. Answer it by agent only when the latest message of the user '
             'answers it already, and give --reason: the reason goes to the decision log')
-
-
-def details_warning(path):
-    """Why a design-review question has no usable explanation of the epic, or None."""
-    if not path:
-        why = 'it has no --details-file'
-    elif not Path(path).is_file():
-        why = f'the details file {path} was not found'
-    elif not Path(path).read_text(encoding='utf-8', errors='replace').strip():
-        why = f'the details file {path} is empty'
-    else:
-        return None
-    return (f'the design-review question has no explanation of the epic: {why}. Explain and '
-            'summarize the epic first. Pass the explanation with --details-file FILE')

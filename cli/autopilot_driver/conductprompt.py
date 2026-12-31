@@ -54,6 +54,9 @@ A draft that has an open change request of the user (`draft_changes`) gets no qu
 router answers it `revise` in this pass or in the next one. The job of a question prompt names
 the open changes (`event_text`), and they stay open.
 
+The question of a draft has its explanation from `questions.add`. A draft that the user edits while its
+question is open gets a new one in the next pass (`qexplain.refresh`).
+
 Each step finds its earlier work first (the record, then the decisions of the prompt and the
 answer in the inbox), so a kill between a start and the record write starts nothing twice.
 `catch_up` advances the decisions of closed prompts of one kind: their outcome comes after the
@@ -74,15 +77,15 @@ The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `ta
 other modules call them here.
 
 Layer: it imports `answers`, `common`, `conductanswer`, `conductrec`, `conductrules`, `decide`,
-`decidebudget`, `decidejob`, `decidelost`, `flows`, `ini`, `promptkind`, `questions`, `retry`, `supervisor/` and
-`watch`.
+`decidebudget`, `decidejob`, `decidelost`, `flows`, `ini`, `promptkind`, `qexplain`, `questions`, `retry`,
+`supervisor/` and `watch`.
 """
 import contextlib
 import json
 
 from . import (
     answers, common, conductanswer, conductrec, conductrules, decide, decidebudget, decidejob,
-    decidelost, flows, ini, questions, retry)
+    decidelost, flows, ini, qexplain, questions, retry)
 from .promptkind import (  # noqa: F401  (the other modules read each name here)
     DESIGN, event_of, event_text, handled_key, Kind, kind_of, open_changes, PLAN, review_tools,
     subject_of)
@@ -227,6 +230,8 @@ def handle(flow, sid, waiting, rec, kind=DESIGN):
     if what == 'review' and (ref or not value):  # not a rule, an answer of no start or a qid
         return review(flow, sid, waiting, rec, key, ref, kind)
     if value:
+        if what == 'draft':
+            qexplain.refresh(flow, value)  # the user can edit the draft while the question is open
         return no_reply(flow, key, value, kind.stop_reason) \
             or {'did': 'handled', 'key': key, 'value': value}
     if what == 'default':
