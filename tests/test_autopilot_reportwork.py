@@ -169,7 +169,10 @@ class OpenItems(unittest.TestCase):
                 ([], {'sessions': [plan, run('s2')]}),  # the run is done with another plan
                 (['plan session s0 failed: no error is recorded'], {'sessions': [plan]}),
                 ([], {'sessions': [plan], 'result': 'complete'}),
-                ([], {'sessions': [dict(failed, kind='decide')]})):
+                ([], {'sessions': [dict(failed, kind='decide')]}),
+                ([], {'sessions': [dict(failed, kind='report')]}),
+                (['plan session s0 failed: no error is recorded'],  # a model did not do its work
+                 {'sessions': [plan, dict(plan, session='s1', kind='report', status='done')]})):
             with self.subTest(data=data):
                 self.assertEqual(self.items(**data), found)
 

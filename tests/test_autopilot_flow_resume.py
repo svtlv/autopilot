@@ -982,6 +982,20 @@ class Sessions(SessionCase):
         self.assertEqual(flowhalt.halt_sessions(self.info()), ['new'])
         self.assertEqual(list(self.resumed(self.resume_flow())), ['new'])
 
+    def test_a_report_model_never_goes_on(self):
+        self.session('report', kind='report')
+        self.stop_flow()
+        info = self.info()
+        self.assertEqual(info['halt']['sessions'], [])
+        info.pop('halt')  # the flow of an older version: its sessions tell
+        self.assertEqual(flowhalt.halt_sessions(info), [])
+        with flows.edit_flow(self.flow) as info:  # also when a record names it
+            info['halt']['sessions'] = ['report']
+        out = self.resume_flow()
+        self.assertEqual((out['resumed_sessions'], out['refused_sessions'], self.launched),
+                         ([], [], []))
+        self.assertNotIn('resuming', self.info())
+
     def test_each_run_of_an_epic_goes_on_one_time_also_after_a_kill(self):
         stories = self.epic()
         self.session('s1', repo=stories['1']['worktree'], step=1)

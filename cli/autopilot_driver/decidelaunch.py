@@ -32,6 +32,10 @@ hold an empty argument (`--tools ""`). It has no resume, so its command comes on
 `extra['command']`. Its meta holds `input` (the file that the model reads on standard input) and
 `timeout_s`, and its target is the identifier of the start.
 
+A report session is no work of the flow. The watchdog, `AP resume` and `flow resume` never start it
+again (`ONE_START`), `flow recover` and `flow next` name no lost one, and an account switch leaves it
+alone. `flow stop` and the end pass stop it. `flow pause` and the end that a conductor makes do not.
+
 Layer: below `sessions`, `control`, `watchdog`, `flowwatch`, `recover` and `supervisor`. It
 imports neither `sessions` nor `watchdog`.
 """
@@ -45,6 +49,7 @@ from . import common
 
 KIND = 'decide'
 REPORT = 'report'  # a report model: it writes the explanation of the final report
+ONE_START = 'a report model starts one time for each end of its flow'  # why nobody starts it again
 # the keys of session.json that the command gives
 COMMAND_KEYS = ('argv', 'cli_args', 'executor', 'runner_command', 'policy')
 DROPPED = ('command', 'step')  # the extra keys that a decide session never records
@@ -166,10 +171,12 @@ def inactive(flow, did):
 
 
 def resume_refusal(session, meta):
-    """Why decide session `session` must not resume, else None. Nobody would read the result of
+    """Why the model session `session` must not resume, else None. Nobody would read the result of
     the new model: its decision started a newer model, it ended, or its record is gone (a decision
     with a new one in its place: `inactive`). Or an old model question is still open, and it would
-    block each question of the new model."""
+    block each question of the new model. A report session never resumes."""
+    if is_report(meta):
+        return ONE_START
     if not is_decide(meta):
         return None
     flow, _, did = str(meta.get('decision') or '').rpartition('.')

@@ -7,8 +7,7 @@ It is a plain process. It calls no model and spends no tokens: a check reads fil
     restart          a lost session that is allowed, or a resume that a kill left open
     wait             a lost session whose usage limit has not reset
     skip             nothing to do now, and why
-    needs the user   a lost session that the watchdog must not touch: its folder or its branch
-                     is gone, or the folder is on another branch
+    needs the user   a lost session with no folder or branch, or with its folder on another branch
 
 `check` does it for all sessions, then the start of each lost conductor of a flow (`conductwatch`),
 then the three wake passes of the flows: the wake-up of a chat after a usage limit (`wakeplan`), and
@@ -167,8 +166,9 @@ def not_allowed(s, everyone, resuming=None):
     """Why the lost session s gets no restart (rules 2 to 7), or None.
 
     resuming: the session that its open resume journal reserved. That session, and each one
-    that resumes it, does not count as newer: the restart finishes the journal.
-    """
+    that resumes it, does not count as newer: the restart finishes the journal."""
+    if decidelaunch.is_report(s.meta):  # here, so the hooks name no lost one (`watch.after_loss`)
+        return decidelaunch.ONE_START
     if stop_request(s.dir):
         return 'its inbox holds a stop request'
     own = guard.chain(resuming, {sid: o.meta for sid, o in everyone.items()}) if resuming else ()

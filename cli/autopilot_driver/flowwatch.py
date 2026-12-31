@@ -53,8 +53,8 @@ import threading
 import time
 
 from . import (
-    acctswitch, changes, chataccount, common, conductrec, endpass, epicstage, grouped, qshow,
-    reportline, side, switchreport, termlease, waiting, wakeplan, watchdogjob)
+    acctswitch, changes, chataccount, common, conductrec, decidelaunch, endpass, epicstage, grouped,
+    qshow, reportline, side, switchreport, termlease, waiting, wakeplan, watchdogjob)
 from .common import die, emit, now, read_dict, read_json, session_active, write_json
 from .timing import NOT_ASKED
 from .events import event_line
@@ -230,6 +230,7 @@ class FlowWatch:
             fresh = before_unsaved_prompt(st, events_since(d, st, seen))
             sessions.append((d, meta, st, fresh))
             if st.get('status') in LIVE and st.get('status') != 'starting' \
+                    and not decidelaunch.is_report(meta) \
                     and common.owner_gone(st.get('pid'), st.get('pid_token')):
                 if d.name not in (cur.get('lost') or []) \
                         and not acctswitch.explains_loss(flow, d):

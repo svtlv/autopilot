@@ -36,6 +36,7 @@ import test_autopilot_restore as restore_case  # noqa: E402
 RUN = '20261201-100000-run-0001'
 PLAN = '20261201-100100-plan-0002'
 DECIDE = '20261201-100200-decide-0003'
+REPORT = '20261201-100300-report-0004'
 DAY = 24 * 3600
 
 
@@ -105,6 +106,14 @@ class Pause(PauseCase):
             self.assertEqual(self.inbox(sdir), [{'stop_after_task': True, 'by': 'autopilot',
                                                  'reason': 'flow pause', 'pause': True}])
         self.assertEqual(self.inbox(model), [])
+
+    def test_a_report_model_goes_on_and_the_flow_is_paused_after_its_end(self):
+        model = self.session(REPORT, kind='report')
+        self.assertEqual(flowcmd.pause_flow(self.flow)['state'], 'pausing')
+        self.assertEqual((self.inbox(model), self.info()['halt']['sessions']), ([], []))
+        self.end(model, 'failed')  # its supervisor ended it at its time limit
+        flowcmd.settle_stop(self.flow)
+        self.assertEqual((self.flow_state(), self.info()['halt']['sessions']), ('paused', []))
 
     def test_a_flow_with_no_runner_is_paused_at_once_and_keeps_its_work(self):
         flows.claim(self.flow, 'driver', 'run')
@@ -657,6 +666,21 @@ class Kept(PauseCase):
         self.session(DECIDE, kind='decide')
         flowcmd.stop_flow(self.flow, after_task=True)
         self.assertEqual(self.info()['halt']['sessions'], [PLAN])
+
+
+    def test_a_stop_ends_the_report_model_and_no_resume_continues_it(self):
+        self.session(REPORT, kind='report')
+        stops = []
+
+        def stop(sdir, **kwargs):
+            stops.append((sdir.name, kwargs['after_task']))
+            self.end(sdir)
+            return {'session': sdir.name}
+        with mock.patch.object(flowcmd, 'stop_session', stop):
+            flowcmd.stop_flow(self.flow)
+        info = self.info()
+        self.assertEqual((stops, info['state']), ([(REPORT, False)], 'stopped'))
+        self.assertEqual((info['halt']['sessions'], info['halt']['models']), ([], [REPORT]))
 
 
 class Point(PauseCase):

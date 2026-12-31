@@ -35,7 +35,7 @@ from . import (
     design, endpass, epicstage, flowdone, flowreopen, gate, guard, journal, questions, reportgit,
     side, simplestory, steps, waiting, watchdogjob)
 from .control import stop_session
-from .decidelaunch import is_decide
+from .decidelaunch import is_model
 from .flowclean import clean_flow, tidy
 from .flowhalt import halt_time, RESUMING, set_halt
 from .flows import (
@@ -139,14 +139,14 @@ def live_steps(flow):
 
 
 def halt_ids(flow):
-    """The ids of the live runner sessions of the flow, with no decision model: what a stop or a
-    pause ends."""
-    return [s['session'] for s in flow_sessions(flow) if s['alive'] and not is_decide(s['kind'])]
+    """The ids of the live runner sessions of the flow, with no decision model and no report model:
+    what a stop or a pause ends."""
+    return [s['session'] for s in flow_sessions(flow) if s['alive'] and not is_model(s['kind'])]
 
 
 def model_ids(flow):
-    """The ids of the live decision model sessions of the flow: what `flow stop` ends too."""
-    return [s['session'] for s in flow_sessions(flow) if s['alive'] and is_decide(s['kind'])]
+    """The ids of the live decision and report models of the flow: what `flow stop` ends too."""
+    return [s['session'] for s in flow_sessions(flow) if s['alive'] and is_model(s['kind'])]
 
 
 def batch_runs(info):

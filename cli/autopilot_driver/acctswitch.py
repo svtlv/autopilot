@@ -48,8 +48,8 @@ import os
 from pathlib import Path
 import time
 
-from . import (account, capabilities, chataccount, common, control, jobs, journal, sessionlaunch,
-               sessions, uncommitted)
+from . import (account, capabilities, chataccount, common, control, decidelaunch, jobs, journal,
+               sessionlaunch, sessions, uncommitted)
 from .flows import FlowError, QUIET_STATES, step_id
 
 KIND = 'account-switch'
@@ -132,7 +132,7 @@ def scan(holder, info):
     found = Found([], [], [])
     if stops(info):
         return found
-    everyone = sessions_of(holder)
+    everyone = [s for s in sessions_of(holder) if not decidelaunch.is_report(s.meta)]  # one start
     newest = {s.work: s for s in everyone}
     of_kind = {(s.work, s.kind): s for s in everyone}
     for s in everyone:

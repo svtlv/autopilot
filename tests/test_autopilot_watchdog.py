@@ -18,8 +18,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    account, cli, common, conductlaunch, conductrec, conductwatch, control, guard, sessions,
-    wake, watchdog, watchdogjob)
+    account, cli, common, conductlaunch, conductrec, conductwatch, control, decidelaunch, guard,
+    sessions, wake, watch, watchdog, watchdogjob)
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
 from test_autopilot_guard import FLOW, GONE, NEW, OLD, T  # noqa: E402
 
@@ -86,6 +86,30 @@ class CheckCase(guards.GuardCase):
         return {'id': 'switch-1', 'switched_at': T - 60, 'to': to, 'sessions': {}, 'from': [
             {'part': 'claude', 'value': account.part_of(left, 'claude'), 'since': None,
              'until': T - 60}], **fields}
+
+
+class ReportModel(CheckCase):
+    """A report model starts one time: nobody starts a lost one again."""
+
+    def test_a_lost_report_model_gets_no_restart_and_no_hook_names_it(self):
+        self.flow(repo=str(self.repo))
+        sdir = self.session(kind='report')
+        self.assertEqual(tuple(self.check()[OLD]),
+                         (watchdog.SKIP, decidelaunch.ONE_START, False))
+        self.child.assert_not_called()
+        found = watch.after_loss(sdir, common.read_json(sdir / 'state.json'))
+        self.assertEqual((found['resume'], found['no_resume'], found['needs_resume']),
+                         (None, decidelaunch.ONE_START, False))
+
+    def test_no_command_resumes_a_report_model(self):
+        self.session(kind='report')
+        for by in (None, guard.WATCHDOG):
+            with self.subTest(by=by):
+                code, out = self.resume_here(OLD, by=by)
+                self.assertEqual(code, 1)
+                self.assertEqual(json.loads(out)['error'],
+                                 f'cannot resume {OLD}: {decidelaunch.ONE_START}')
+        self.assertEqual(self.sessions(), [])
 
 
 class ConductorPass(CheckCase):

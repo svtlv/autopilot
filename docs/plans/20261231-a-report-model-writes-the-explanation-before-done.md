@@ -140,16 +140,16 @@ Test rule for each task and each review fix:
 - Modify: `watchdog.py`, `control.py`, `flowcmd.py`, `flowhalt.py`, `flowresume.py`, `recover.py`, `flowwatch.py`, `acctswitch.py`, `reportwork.py`, `conductgiveup.py` (all in `cli/autopilot_driver/`)
 - Modify: the matching test files in `tests/`
 
-- [ ] watchdog: a lost `report` session gets no restart
-- [ ] `flow stop`: `model_ids` includes the report model, so the stop ends it
-- [ ] `flow pause`: it does not stop the model (like a decision model); the supervisor ends it at its limit
-- [ ] `AP resume` refuses a `report` session, and `flow resume` skips it
-- [ ] recover and `flow next`: the session is no part of the work, gives no item and is not in `lost`
-- [ ] account switch: do not move and do not stop the session; a failure on the old account gives no explanation
-- [ ] replace `is_decide` with `is_model` where the rule means "no runner" (`flowhalt.py`, `reportwork.py`)
-- [ ] `conductgiveup.stop_sessions`: leave the report model running for a conductor end; stop it in the end pass
-- [ ] write one test for each rule above; each test uses its own new folder
-- [ ] run the unit run and the changed slow test files - must pass before task 3
+- [x] watchdog: a lost `report` session gets no restart
+- [x] `flow stop`: `model_ids` includes the report model, so the stop ends it
+- [x] `flow pause`: it does not stop the model (like a decision model); the supervisor ends it at its limit
+- [x] `AP resume` refuses a `report` session, and `flow resume` skips it
+- [x] recover and `flow next`: the session is no part of the work, gives no item and is not in `lost`
+- [x] account switch: do not move and do not stop the session; a failure on the old account gives no explanation
+- [x] replace `is_decide` with `is_model` where the rule means "no runner" (`flowhalt.py`, `reportwork.py`)
+- [x] `conductgiveup.stop_sessions`: leave the report model running for a conductor end; stop it in the end pass
+- [x] write one test for each rule above; each test uses its own new folder
+- [x] run the unit run and the changed slow test files - must pass before task 3
 
 ### Task 3: The input and the output text
 

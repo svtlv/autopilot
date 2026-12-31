@@ -25,7 +25,7 @@ Layer: it imports `acctswitch`, `cleanfacts`, `creation`, `decidelaunch`, `flowd
 """
 from . import acctswitch, cleanfacts, flowdone, reportfacts
 from .creation import REMOVED
-from .decidelaunch import is_decide
+from .decidelaunch import is_model
 from .flows import DONE, HELD_STATES
 from .termhead import DRAFTS, is_merged, work_branch
 from .termtext import cell, clocks, cut, grid, joined, plain, safe, where
@@ -398,7 +398,7 @@ def is_closed(data, session):
     """True when nobody must continue this session: its story ended, or a later session of the story
     did its work (one of the same kind, or one that is done)."""
     sid, name = session.get('story'), session.get('session')
-    runners = [s for s in data.get('sessions') or [] if not is_decide(s)]
+    runners = [s for s in data.get('sessions') or [] if not is_model(s)]
     names = [s.get('session') for s in runners]
     later = runners[names.index(name) + 1:] if name in names else []
     return is_ended(data, sid) or any(
@@ -447,7 +447,8 @@ def left_by_switch(data):
 
 def open_sessions(data):
     """The last error of each failed session that nobody continued, the sessions that still live, and
-    the ones that an account change left. A decision model is work of the driver, not of the user."""
+    the ones that an account change left. A decision model or a report model is work of the driver, not
+    of the user."""
     moved, lines = left_by_switch(data), []
     for s in data.get('sessions') or []:
         name = joined(of_story(s.get('story')),
@@ -456,7 +457,7 @@ def open_sessions(data):
             continue
         if s.get('alive'):
             lines.append(f'{name} is still alive')
-        elif s.get('status') == 'failed' and not is_decide(s) and not is_closed(data, s) \
+        elif s.get('status') == 'failed' and not is_model(s) and not is_closed(data, s) \
                 and not is_told(data, s):
             lines.append(f"{name} failed: {cut(s.get('last_error')) or 'no error is recorded'}")
     return [*lines, *moved.values()]

@@ -22,9 +22,10 @@ uses it. An unreadable one is a `blocked` item; it is last of `OPS`, so it hides
 After an account switch (switchreport.FlowSwitch) the chat gets one more item, for the sessions
 that still must move: their parts get none. The chat also gets the items of a kill in the question
 queue or in `flow wake`, of a lost decision model, and of a side task (recoverchat). A decision
-model (a session of kind decide) is no session of a part. A side task gives the action `side` (its
-result waits: `AP side show`, then `AP side done`) or, when it is `running` with no sign of life,
-a `blocked` item. Both are fixed text with ids; the plan writes nothing for them.
+model (a session of kind decide) is no session of a part. A report model (kind report) gives no
+item: nobody resumes it. A side task gives the action `side` (its result waits: `AP side show`, then
+`AP side done`) or, when it is `running` with no sign of life, a `blocked` item. Both are fixed text
+with ids; the plan writes nothing for them.
 
 A complex or simple flow that its conductor runs (`conductrec.owns`: `AP flow conduct`, live, lost
 or given up by the watchdog) gets no item for its parts: the claim `driver` is no chat worker. A
@@ -125,7 +126,8 @@ class Flow:
                      st=read_json(folder / 'state.json', {}) or {})
             if s['status'] == 'starting' and not s['st'].get('pid'):  # it registers soon
                 s['alive'] = common.now() - created(s) < REGISTER_WAIT_S
-            (self.decisions if decidelaunch.is_decide(s['meta']) else self.sessions).append(s)
+            if not decidelaunch.is_report(s['meta']):  # nobody resumes a report model
+                (self.decisions if decidelaunch.is_decide(s['meta']) else self.sessions).append(s)
         self.sessions.sort(key=lambda s: (created(s), s['session']))
         self.metas = {s['session']: s['meta'] for s in self.sessions}
         self.ops = [self.op(op) for op in journal.open_ops(common.flow_dir(flow) / 'ops')]
