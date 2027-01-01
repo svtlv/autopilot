@@ -191,11 +191,11 @@
 **Files:**
 - Modify: `tests/test_autopilot_bus_agents.py`
 
-- [ ] Test (integration): a story run, a decision model and a side task each read a message of the two others. The decision model is of another story.
-- [ ] In this test, the decision model finds its outbox through `AUTOPILOT_BUS_DIR` in its environment.
-- [ ] In this test, the side task uses the shim path of its brief.
-- [ ] Verify that a side task and a story that change one file get one overlap message each.
-- [ ] Run `python3 scripts/run_tests.py --all`. When a test fails, fix it and run only its file again.
+- [x] Test (integration): a story run, a decision model and a side task each read a message of the two others. The decision model is of another story.
+- [x] In this test, the decision model finds its outbox through `AUTOPILOT_BUS_DIR` in its environment.
+- [x] In this test, the side task uses the shim path of its brief.
+- [x] Verify that a side task and a story that change one file get one overlap message each.
+- [x] Run `python3 scripts/run_tests.py --all`. When a test fails, fix it and run only its file again.
 
 ### Task 5: Update the documentation and the plugin version
 
