@@ -82,6 +82,7 @@ INTEGRATION = (
     'test_autopilot_kill',  # kills supervisors and runners at work, then recovers them
     'test_autopilot_launch',  # starts real supervisors and waits for them
     'test_autopilot_rebuild_flow',  # real Git repositories, a bare remote and real supervisors
+    'test_autopilot_busside',  # real Git repositories and worktrees, and one real shim
     'test_autopilot_side_clean',  # real Git repositories and worktrees for each test
     'test_autopilot_side_scenario',  # four work places: real Git repositories and worktrees
     # a real Git repository, a bare remote and worktrees for each test, and clones of the remote
@@ -180,6 +181,9 @@ ALONE = (
     # a pass of the report line waits 2 s for a lock that the test holds: on a busy machine the hold
     # is longer, and the pass gives up
     'test_autopilot_reportline.Together',
+    # the test of the time limit gives the model 2 s and then waits for its end: on a busy machine
+    # the model does not report its start in time
+    'test_autopilot_decision_kill.Runs',
 )
 
 

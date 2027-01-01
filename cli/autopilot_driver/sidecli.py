@@ -11,7 +11,7 @@ command makes a network call or starts a program of the repository (only Git).
 """
 from pathlib import Path
 
-from . import cleanup, flows, side
+from . import busfacts, cleanup, flows, side
 from .flows import FlowError
 
 
@@ -83,6 +83,13 @@ def list_tasks(flow):
     return {'flow': flow, 'tasks': side.list_tasks(flow)}
 
 
+def close_task(flow, sid, result_file):
+    """`side done`. The driver reads the files of the live task first, so an overlap message comes
+    before the end fact, which `cli.main` posts after the command."""
+    busfacts.refresh(flow, sid)
+    return side.done(flow, sid, result_file)
+
+
 def cmd_side_start(args):
     flows.run_flow_command(start_task, args)
 
@@ -92,7 +99,7 @@ def cmd_side_show(args):
 
 
 def cmd_side_done(args):
-    flows.run_flow_command(side.done, args.flow, args.id, args.result_file)
+    flows.run_flow_command(close_task, args.flow, args.id, args.result_file)
 
 
 def cmd_side_list(args):

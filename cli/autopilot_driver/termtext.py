@@ -8,13 +8,13 @@ Note: titles, questions, reasons and names of checks come from the repository an
 takes out each character that can control a terminal, and `cell` escapes what Markdown reads as markup.
 No command, action of the user, link or path is cut (`cell` with no limit, and `cut`).
 
-Layer: it imports `cleanfacts`, `conductrec`, `epicexplain`, `epicstory` and `simplestory`. `termhead`,
-`reportwork`, `termreport`, `reportgroup`, `termwatch`, `statustext`, `busview`, `busagent` and
-`buscli` import it.
+Layer: it imports `conductrec`, `epicexplain`, `epicstory` and `simplestory`. `cleanfacts`,
+`termhead`, `reportwork`, `termreport`, `reportgroup`, `termwatch`, `statustext`, `busview`,
+`busagent` and `buscli` import it.
 """
 import re
 
-from . import cleanfacts, conductrec, simplestory
+from . import conductrec, simplestory
 from .epicexplain import short
 from .epicstory import is_epic
 
@@ -24,6 +24,7 @@ VALUE_LIMIT = 40  # characters of a value in `cell`
 MARKUP_RE = re.compile(r'([\\|\[\]<`])')  # the backslash too, else it cancels the next escape
 ARROW = ' → '
 EMPTY = '—'  # a cell of a table with no value
+SIDE_SUBJECT = 'side-'  # the subject of a side task: `side-s1`, as the role of its route line
 
 
 def safe(line):
@@ -78,8 +79,8 @@ def where(sid):
     """The story of a row of the report, the side task, or the other subject of a problem."""
     if sid is None:
         return 'No story'
-    if sid.startswith(cleanfacts.SIDE_SUBJECT):
-        return f'Side task {plain(sid[len(cleanfacts.SIDE_SUBJECT):])}'
+    if sid.startswith(SIDE_SUBJECT):
+        return f'Side task {plain(sid[len(SIDE_SUBJECT):])}'
     if is_epic(sid):
         return 'Epic'
     if sid == conductrec.DESIGN:

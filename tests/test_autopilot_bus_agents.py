@@ -1,6 +1,8 @@
 """The team chat of the agents of a run: the supervisor serves their outbox (`supervisor/bus.py`).
 
 `TwoRuns` starts real supervisors, and each fake runner calls the command `autopilot-bus` of its PATH.
+`DecisionRun` does it for a decision model, and `ThreeAgents` puts a run, a decision model and a side
+task on one chat, with real Git work places.
 In the other classes the bus thread does not run: the test makes each pass itself, and one look of the
 command at its answer is one pass (`Case.command`). Each test has its own temporary state folder.
 """
@@ -9,6 +11,8 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -23,9 +27,12 @@ TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 sys.path.insert(0, str(TESTS.parent / 'cli'))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
+import autopilot_route  # noqa: E402
 from test_autopilot_kill import child_env, CLI  # noqa: E402
+from test_autopilot_side import GIT_ID, git, make_repo  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    busagent, busshim, busstore, common, hostenv, outbox, sessions, supervisor)
+    busagent, busshim, busstore, common, epicstory, flows, hostenv, outbox, sessions, side,
+    supervisor)
 from autopilot_driver.supervisor import bus as busmodule  # noqa: E402
 
 FLOW = 'flow-bus'
@@ -56,6 +63,45 @@ RUNNER = textwrap.dedent('''\
     # this request waits when the run ends. One step, as in busshim: the supervisor never sees a part
     last = Path(os.environ['AUTOPILOT_BUS_DIR'], 'req', outbox.new_id() + '.json')
     common.atomic_write(last, outbox.request('say', 'last words of ' + me))
+    ''')
+
+
+# a fake decision model: it finds the command beside the folder that AUTOPILOT_BUS_DIR names
+MODEL = textwrap.dedent('''\
+    import json, os, subprocess, sys
+    from pathlib import Path
+    folder, driver = sys.argv[1:]
+    command = str(Path(os.environ['AUTOPILOT_BUS_DIR']).parent / 'bin'
+                  / ('autopilot-bus.cmd' if os.name == 'nt' else 'autopilot-bus'))
+    def bus(*args, text=''):
+        return subprocess.run([command, *args], input=text, capture_output=True, text=True,
+                              encoding='utf-8', timeout=60).stdout
+    read = bus('read')
+    said = bus('say', text='the model was here')
+    names = ('AUTOPILOT_AGENT', 'AUTOPILOT_BUS_DIR')
+    Path(folder, 'model.json').write_text(json.dumps(
+        {'read': read, 'said': said, 'env': {name: os.environ.get(name) for name in names}}))
+    ''')
+
+# a run agent (its command is in PATH) or a decision model (its command is beside its outbox): it
+# posts one message, then reads until it has a message of each of the two other agents
+TALKER = textwrap.dedent('''\
+    import json, os, shutil, subprocess, sys, time
+    from pathlib import Path
+    role, folder, *others = sys.argv[1:]
+    name = 'autopilot-bus.cmd' if os.name == 'nt' else 'autopilot-bus'
+    command = shutil.which(name) if role == 'run' else \\
+        str(Path(os.environ['AUTOPILOT_BUS_DIR']).parent / 'bin' / name)
+    def bus(*args, text=''):
+        return subprocess.run([command, *args], input=text, capture_output=True, text=True,
+                              encoding='utf-8', timeout=60).stdout
+    bus('say', text='hello from the ' + role)
+    end = time.monotonic() + 60
+    read = bus('read')
+    while time.monotonic() < end and not all('hello from the ' + o in read for o in others):
+        time.sleep(0.1)
+        read += bus('read')
+    Path(folder, role + '.json').write_text(json.dumps(read))
     ''')
 
 
@@ -144,6 +190,107 @@ class TwoRuns(Records):
         self.assertTrue(lines)
         self.assertTrue(all(line.startswith('team chat: ') for line in lines), lines)
         self.assertEqual(len(set(lines)), len(lines), 'one line for each problem')
+
+
+class DecisionRun(Records):
+    """A real supervisor of a decision session: the model uses the outbox of its environment."""
+
+    def test_the_model_reads_a_message_and_posts_one(self):
+        busstore.post({'channel': self.channel, 'author': PEER, 'kind': 'message',
+                       'text': 'hello from the peer'})
+        script = self.dir / 'model.py'
+        script.write_text(MODEL, encoding='utf-8')
+        sdir = self.session('1', sys.executable, str(script), str(self.dir), str(CLI.parent),
+                            kind='decide', story='1', decision=f'{FLOW}.d1', timeout_s=90)
+        with open(sdir / 'supervisor.log', 'wb') as log:
+            proc = subprocess.Popen([sys.executable, str(CLI), '_supervise', str(sdir)],
+                                    cwd=self.repo, env=child_env(self.state),
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            self.assertEqual(proc.wait(timeout=100), 0, TwoRuns.supervisor_log(sdir))
+        finally:
+            proc.kill()  # nothing for one that ended
+            proc.wait()
+        self.assertEqual(common.read_json(sdir / 'state.json')['status'], 'done')
+        found = json.loads((self.dir / 'model.json').read_text())
+        self.assertEqual(found['env']['AUTOPILOT_AGENT'], '1')
+        self.assertFalse(Path(found['env']['AUTOPILOT_BUS_DIR']).exists())
+        self.assertIn(f'Your address: {ME}', found['read'])
+        self.assertIn(f'{PEER} · message · hello from the peer', found['read'])
+        self.assertIn('Posted.', found['said'])
+        self.assertIn((ME, None, 'the model was here'), self.log())
+        self.assertNotIn('team chat', TwoRuns.supervisor_log(sdir))
+
+
+class ThreeAgents(Records):
+    """The run of story 1, a decision model of story 2 and a side task in one repository. The story 1
+    and the side task change one file, each in its own worktree."""
+
+    def setUp(self):
+        super().setUp()
+        autopilot_route.no_router(self)  # `side.start` routes the brief: no real agrouter
+        identity = mock.patch.dict(os.environ, GIT_ID)
+        identity.start()
+        self.addCleanup(identity.stop)
+        self.repo.rmdir()
+        make_repo(self.repo)
+        story = self.dir / 'story-1'
+        git(self.repo, 'worktree', 'add', '-q', '-b', 'story-1', story)
+        with flows.edit_flow(FLOW) as info:
+            info['steps']['1'].update(worktree=str(story), branch='story-1',
+                                      base=git(self.repo, 'rev-parse', 'HEAD'))
+        task = side.start(FLOW, 'Change the common file.\n', 'claude', worktree=True)
+        self.brief = Path(task['brief_file']).read_text(encoding='utf-8')
+        for place in (story, Path(task['work']['path'])):
+            (place / 'common.py').write_text('x = 1\n', encoding='utf-8')
+
+    def side_bus(self, *args):
+        """What the side task gets when it runs the command with the shim path of its brief."""
+        if os.name == 'nt':
+            command = [re.search(r'cmd: `"([^"]+)" read`', self.brief)[1]]
+        else:
+            command = shlex.split(re.search(r'in each call: `(.+) read`\.', self.brief)[1])
+        done = subprocess.run([*command, *args], cwd=self.dir, env=child_env(self.state),
+                              capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    def supervise(self, sid, role, *others, **meta):
+        """Start a real supervisor of the story sid with a TALKER as its runner or its model."""
+        script = self.dir / 'talker.py'
+        script.write_text(TALKER, encoding='utf-8')
+        sdir = self.session(sid, sys.executable, str(script), role, str(self.dir), *others, **meta)
+        with open(sdir / 'supervisor.log', 'wb') as log:
+            proc = subprocess.Popen([sys.executable, str(CLI), '_supervise', str(sdir)],
+                                    cwd=self.repo, env=child_env(self.state),
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)  # before the wait; nothing for one that ended
+        return sdir, proc
+
+    def test_a_run_a_decision_model_and_a_side_task_read_each_other(self):
+        runs = [self.supervise('1', 'run', 'model', 'side'),
+                self.supervise('2', 'model', 'run', 'side', kind='decide', step=None, story=None,
+                               budget_story='2', decision=f'{FLOW}.d1', timeout_s=90)]
+        self.assertIn('Posted.', self.side_bus('say', 'hello from the side'))
+        read, end = self.side_bus('read'), time.monotonic() + 60
+        while time.monotonic() < end and not all(
+                f'hello from the {role}' in read for role in ('run', 'model')):
+            time.sleep(0.1)
+            read += self.side_bus('read')
+        for sdir, proc in runs:
+            self.assertEqual(proc.wait(timeout=100), 0, TwoRuns.supervisor_log(sdir))
+            self.assertNotIn('team chat', TwoRuns.supervisor_log(sdir))
+        found = {'side': read, **{role: json.loads((self.dir / f'{role}.json').read_text())
+                                  for role in ('run', 'model')}}
+        address = {'run': ME, 'model': PEER, 'side': f'{FLOW}/s1'}
+        for role, text in found.items():
+            self.assertIn(f'Your address: {address[role]}', text)
+            for other in address.keys() - {role}:
+                self.assertIn(f'{address[other]} · message · hello from the {other}', text)
+        overlaps = [m for m in busstore.read()[0] if m['kind'] == busstore.OVERLAP]
+        self.assertEqual(sorted(m['to'] for m in overlaps), [ME, address['side']])
+        self.assertTrue(all(m['files'] == ['common.py'] for m in overlaps), overlaps)
 
 
 class Case(Records):
@@ -254,6 +401,75 @@ class Environment(Case):
         shutil.rmtree(sup.run_tmp / 'bin')
         sup.rewrite_shims()  # after a loss of the state folder
         self.assertEqual(sorted(os.listdir(sup.run_tmp / 'bin')), sorted(sessions.shim_files()))
+
+
+class DecisionEnvironment(Case):
+    """The environment of a decision model: the bus shim only, and no fault stops the model."""
+
+    def model(self, **meta):
+        sup = self.supervisor('2', kind='decide', **meta)
+        sup.meta.pop('step')  # a decide session records no step
+        return sup
+
+    def test_the_model_has_an_outbox_and_the_bus_shim_only(self):
+        sup = self.model(story='2')
+        env = sup.decide_env()
+        self.assertEqual(env['AUTOPILOT_AGENT'], '1')
+        self.assertEqual(Path(env['AUTOPILOT_BUS_DIR']), sup.run_tmp / 'outbox')
+        self.assertEqual(env['PATH'].split(os.pathsep)[0], str(sup.run_tmp / 'bin'))
+        self.assertEqual(sorted(os.listdir(sup.run_tmp / 'bin')), sorted(busshim.file_names()))
+        self.assertEqual(env['AUTOPILOT_STATE_DIR'], str(self.state))
+        shutil.rmtree(sup.run_tmp / 'bin')
+        sup.rewrite_shims()  # after a loss: the bus shim only
+        self.assertEqual(sorted(os.listdir(sup.run_tmp / 'bin')), sorted(busshim.file_names()))
+        with mock.patch.object(busshim, 'write') as write:
+            sup.rewrite_shims()  # nothing is lost
+        write.assert_not_called()
+
+    def test_a_lost_shim_that_cannot_come_back_never_stops_the_model(self):
+        sup = self.model(story='2')
+        sup.decide_env()
+        shutil.rmtree(sup.run_tmp / 'bin')
+        with mock.patch.object(busshim, 'write', side_effect=PermissionError(13, 'Permission denied')):
+            sup.rewrite_shims()  # it raises nothing: the caller would stop the model
+        line, = self.errors.getvalue().splitlines()
+        self.assertIn('PermissionError (Permission denied)', line)
+
+    def test_a_shim_folder_with_no_access_never_stops_the_model(self):
+        sup = self.model(story='2')
+        sup.decide_env()
+        # the answer of `is_file` before Python 3.14
+        with mock.patch.object(Path, 'is_file', side_effect=PermissionError(13, 'Permission denied')):
+            sup.rewrite_shims()
+        line, = self.errors.getvalue().splitlines()
+        self.assertIn('PermissionError (Permission denied)', line)
+
+    def test_with_no_outbox_the_model_gets_no_bus(self):
+        for error in (None, OSError(28, 'No space left on device')):
+            with self.subTest(error=error), \
+                    mock.patch.dict(os.environ, {hostenv.BUS_ENV: str(self.box)}), \
+                    mock.patch.object(outbox, 'Outbox', side_effect=error):
+                sup = self.model(**({} if error else {'flow': None}))
+                env = sup.decide_env()
+                self.assertEqual((env.get('AUTOPILOT_BUS_DIR'), env['AUTOPILOT_AGENT']), (None, '1'))
+                self.assertEqual(env['PATH'], os.environ['PATH'])
+
+    def test_a_failed_temp_folder_never_stops_the_model(self):
+        sup = self.model(story='2')
+        with mock.patch.dict(os.environ, {hostenv.BUS_ENV: str(self.box)}), \
+                mock.patch.object(busmodule.tempfile, 'mkdtemp',
+                                  side_effect=OSError(28, 'No space left on device')):
+            env = sup.decide_env()
+        self.assertEqual((env.get('AUTOPILOT_BUS_DIR'), env['AUTOPILOT_AGENT']), (None, '1'))
+        self.assertEqual(env['PATH'], os.environ['PATH'])
+        line, = self.errors.getvalue().splitlines()
+        self.assertIn('OSError (No space left on device)', line)
+
+    def test_the_address_of_a_decision_of_a_story_the_epic_and_the_flow(self):
+        for story, part in (('2', '2'), (epicstory.EPIC_ID, epicstory.EPIC_ID), (None, 'flow')):
+            with self.subTest(story=story):
+                sup = self.model(story=story)
+                self.assertEqual(busagent.Agent.of_session(sup.meta).address, f'{FLOW}/{part}')
 
 
 class Requests(Case):

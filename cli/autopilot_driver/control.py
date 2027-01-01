@@ -1,4 +1,4 @@
-"""Stop and resume sessions; the shims of a runner (_shim): fzf, the editor and `autopilot-bus`."""
+"""Stop and resume sessions; the shims (_shim): fzf, the editor and each `autopilot-bus`."""
 import contextlib
 import json
 import os
@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import (
-    account, busshim, capabilities, chataccount, common, decidelaunch, decidelegacy, decidestore,
+    account, busside, capabilities, chataccount, common, decidelaunch, decidelegacy, decidestore,
     decidetries, guard, jobs, journal, loginwait, procinfo, questions, sessioncarry, sessionlaunch,
     sessions, uncommitted)
 from .common import (
@@ -579,8 +579,8 @@ def resume_extra(meta):
 
 
 def cmd_shim(args):
-    if args.name == busshim.NAME:
-        sys.exit(busshim.main(args.sdir, args.rest))  # here it is the outbox of the run
+    if args.name in busside.NAMES:  # sdir is the outbox of a run, or the folder of a side task
+        sys.exit(busside.main(args.name, args.sdir, args.rest))
     sdir = Path(args.sdir)  # the shim holds it: the runner environment does not
     if args.name == 'fzf':
         rest = list(args.rest)

@@ -16,7 +16,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import common, decidejob, resources  # noqa: E402
+from autopilot_driver import busrules, common, decidejob, resources  # noqa: E402
 from autopilot_driver.decidejob import ResultError, parse_result, secret_in  # noqa: E402
 
 SUBJECTS = {
@@ -241,6 +241,7 @@ class SkillTextTest(unittest.TestCase):
     def test_the_run_failed_job_names_no_plugin_file(self):
         text = job(event='run-failed', subject=subject_of('run-failed'))
         self.assertIn('## Event `run-failed`', text)
+        text = text.replace(decidejob.chat_section(), '')  # its `../bin` is beside the outbox
         self.assertNotRegex(text, r'\.\./|\bplugin/|[a-z-]+\.md`?\s+\(the folder')
 
     def test_a_missing_data_file_fails_the_job_build(self):
@@ -274,6 +275,34 @@ class SkillTextTest(unittest.TestCase):
             text = job(event='plan-prompt')
         section = text.split(self.DECISION, 1)[1]
         self.assertIn('`````markdown\n# model\n```` four\n`````\n', section)
+
+
+class ChatTest(unittest.TestCase):
+    """The rules of the team chat of a decision model."""
+
+    def test_each_job_holds_the_rules_one_time_and_reads_as_before(self):
+        for event in SKILL_EVENTS:
+            with self.subTest(event=event):
+                subject = subject_of(event)
+                text = job(event=event, subject=subject)
+                self.assertEqual(text.count(busrules.HEADING), 1)
+                for rule in busrules.RULES:
+                    self.assertEqual(text.count(f'- {rule}\n'), 1)
+                commands = text.index('\n## The Commands\n')
+                self.assertLess(commands, text.index(busrules.HEADING))
+                self.assertLess(text.index(busrules.HEADING), text.index('\n## The Result Contract\n'))
+                self.assertIn('is not a driver command', text)
+                found = decidejob.parse_job(text)
+                with unittest.mock.patch.object(decidejob, 'chat_section', lambda: ''):
+                    self.assertEqual(found, decidejob.parse_job(job(event=event, subject=subject)))
+                self.assertEqual((found['subject'], found['text']), (subject, 'the event text'))
+
+    def test_the_rules_are_no_secret(self):
+        rec = {'flow': 'flow-1', 'ref': 'flow-1.d1', 'event': 'plan-prompt',
+               'subject': {'session': 'ap-1', 'prompt': '3'}}
+        with unittest.mock.patch.object(decidejob, 'flow_rules', return_value=[]):
+            text = decidejob.safe_job(rec, 'the event text', '/state/result.json', [])
+        self.assertIn(busrules.HEADING, text)
 
 
 class SecretTest(unittest.TestCase):

@@ -150,10 +150,7 @@ def write_shims(sdir, bindir, outbox=None):
     bindir = common.make_dirs(bindir)
     py, me = sys.executable, str(SCRIPT)
     if outbox:
-        call = [py, '-X', 'utf8', me, '_shim', busshim.NAME, str(outbox)]
-        for name, text in busshim.shims(call).items():
-            common.write_text_atomic(bindir / name, text)
-            (bindir / name).chmod(0o755)
+        busshim.write(bindir, outbox)
     for name in RUNNER_SHIMS:
         if common.WINDOWS:
             common.write_text_atomic(bindir / f'{name}.cmd',

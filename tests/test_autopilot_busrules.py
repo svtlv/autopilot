@@ -44,11 +44,21 @@ class Text(unittest.TestCase):
         for call in calls:
             words = [word.strip('"') for word in call.split()]
             with mock.patch.object(busshim, '_typed', return_value='TEXT'):
-                asked.append(busshim._request(words))  # it raises for an unknown call
+                asked.append(busshim.parse(words))  # it raises for an unknown call
         self.assertEqual({request['command'] for request in asked}, set(outbox.COMMANDS))
         self.assertIn('ADDRESS', [request.get('to') for request in asked])
         for name in ('who', 'read', 'read --search', 'say', 'say --to'):
             self.assertRegex(busrules.PROMPT, rf'\b{name}\b')
+
+    def test_a_side_task_gets_the_common_rules_and_its_own_path(self):
+        section = busrules.side_section('/state/side/s1/bin/autopilot-bus', False)
+        for rule in (*busrules.COMMON, *busrules.SIDE):
+            self.assertIn(f'- {rule}\n', section)
+        for rule in busrules.RUN_PATHS:
+            self.assertNotIn(rule, section)
+        self.assertTrue(section.startswith(busrules.HEADING + '\n\n'))
+        self.assertIn('`/state/side/s1/bin/autopilot-bus read`', section)
+        self.assertEqual(busrules.RULES, busrules.COMMON + busrules.RUN_PATHS)
 
     @unittest.skipIf(os.name == 'nt', 'the path form of a POSIX shell')
     def test_the_path_of_the_rules_finds_the_command_with_no_path_variable(self):

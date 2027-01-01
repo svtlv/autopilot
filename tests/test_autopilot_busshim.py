@@ -143,9 +143,9 @@ class CommandLines(Case):
         with mock.patch.object(busshim.os, 'read', side_effect=AssertionError('it read a terminal')), \
                 mock.patch.object(sys, 'stdin', mock.Mock(isatty=lambda: True)), \
                 self.assertRaisesRegex(busshim.Refused, 'There is no text'):
-            busshim._request(['say'])
+            busshim.parse(['say'])
         with mock.patch.object(sys, 'stdin', None), self.assertRaises(busshim.Refused):
-            busshim._request(['say'])
+            busshim.parse(['say'])
 
     def test_a_text_over_8_kb_is_refused_and_no_more_is_read(self):
         self.refused('say', says='The text is too long.', typed=b'a' * 100_000)
@@ -157,7 +157,7 @@ class CommandLines(Case):
         self.addCleanup(os.close, target)  # the end of the reader thread
         with open(source, closefd=False) as stdin, mock.patch.object(sys, 'stdin', stdin), \
                 self.assertRaisesRegex(busshim.Refused, 'did not end'):
-            busshim._request(['say'])
+            busshim.parse(['say'])
 
 
 class NoAnswer(Case):
@@ -226,7 +226,9 @@ class ShimFiles(Case):
         """{name: text} of the files that `write_shims` makes for an outbox."""
         sdir, bindir = self.dir / self.SESSION, self.dir / f'bin-{windows}'
         with mock.patch.object(common, 'WINDOWS', windows), \
-                mock.patch.multiple(sessions, **{'SCRIPT': sessions.SCRIPT, **patches}):
+                mock.patch.multiple(sessions, **{'SCRIPT': sessions.SCRIPT, **patches}), \
+                mock.patch.object(common, 'SCRIPT', patches.get('SCRIPT', common.SCRIPT)), \
+                mock.patch.object(busshim, 'sys', patches.get('sys', busshim.sys)):
             sessions.write_shims(sdir, bindir, folder)
             names = sessions.shim_files(folder)
         found = {path.name: path.read_bytes().decode() for path in bindir.iterdir()}
@@ -277,7 +279,7 @@ class ShimFiles(Case):
 
     def test_a_lost_shim_comes_back_with_the_command_when_the_run_has_an_outbox(self):
         run = self.dir / 'run'
-        me = SimpleNamespace(run_tmp=run, sdir=self.dir / self.SESSION, bus=None)
+        me = SimpleNamespace(run_tmp=run, sdir=self.dir / self.SESSION, bus=None, meta={})
         SurviveMixin.rewrite_shims(me)
         self.assertEqual(sorted(os.listdir(run / 'bin')), sorted(sessions.shim_files()))
         me.bus = SimpleNamespace(box=SimpleNamespace(path=str(run / 'outbox')))

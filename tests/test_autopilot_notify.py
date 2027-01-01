@@ -196,6 +196,12 @@ class LogFilterParts(unittest.TestCase):
                 self.assertTrue(self.CLEAN.startswith(first), first)
                 self.assertEqual(first + stream.feed(self.LINE[at:], final=True), self.CLEAN)
 
+    def test_the_held_end_never_cuts_a_secret(self):
+        # the end of this secret can be the start of the same secret
+        stream = notify.LogFilter(['tok9Qtok9'])
+        out = stream.feed('url/tok9Qtok9')
+        self.assertEqual(out + stream.feed(' end', final=True), 'url/[hidden] end')
+
     def test_one_character_at_a_time(self):
         stream = self.filter()
         out = ''.join(stream.feed(char) for char in self.LINE)

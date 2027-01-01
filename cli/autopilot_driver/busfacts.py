@@ -1,6 +1,6 @@
-"""The facts of the driver on the message bus: what each story of a flow does.
+"""The facts of the driver on the message bus: what each story and each side task of a flow does.
 
-    flow.json, conductor.json ──► stories ──► owed ◄── bus.json: the facts that are in the log
+    flow.json, conductor.json, side.json ──► stories ──► owed ◄── bus.json: the facts in the log
                                                │
                                                ▼  one after the other
              busstore.post ──► crash point `bus.posted` ──► the mark in bus.json
@@ -27,7 +27,7 @@ Rules:
   (an older CLI): it is no news.
 - `sync` reads Git only when a fact is due, or when the story got another work place. `refresh` reads it
   at each call for a live story. A read that fails keeps the values of the live record. No read takes
-  the index lock of the folder (`_diff`): an agent works there.
+  the index lock of the folder (`busgit`): an agent works there.
 - Each write of a live record holds LOCK. With it, the writer reads the records and `bus.json` again: so
   no late write brings back the record of a story that ended.
 - After a good read of the files of a live story, the driver compares them with the other live records
@@ -35,7 +35,17 @@ Rules:
   and one that works in the same folder: Git cannot tell which of the two wrote a file. A plan file
   does not count. A kill before the compare loses it: the next read of the files compares again.
 - The driver copies the repository configs into each worktree. Such a copy is no work of the story:
-  one with no commit (`_changed`), or one that equals the file of the checkout (`_live_record`).
+  one with no commit (`busgit.changed`), or one that equals the file of the checkout
+  (`_live_record`).
+
+A side task (`side`) is a story with the id `s<N>` (`_side_stories`):
+- It is live while it is `running` or `ended`, and its result is `done` or `stopped`. An `ended` task
+  of a stopped or `done` flow counts as ended, with that result.
+- It has no stage fact: its stage is the word WORKING. Its facts hold no title and no text of the
+  brief. Its trail is WORKING once it ran (`ran`), so a start that did not go out is not lost.
+- A worktree task works in its folder, on its branch, from its `base_sha`, and its channel is its
+  repository. A task with `--dir` or with no work place has no folder and no files.
+- The baseline of a SIMPLE flow does not apply to it.
 
 `bus.json` of the flow folder (in the state mirror) holds {stories: {story id: mark}, fault}:
 
@@ -43,34 +53,33 @@ Rules:
     seen    how many trail entries are posted      place   where the story worked (`Story.place`)
     stage   the last posted stage                  fault   {t, text}: the last problem of the bus
 
-Layer: it imports `busoverlap`, `busstore`, `common`, `conductrec`, `epicstory`, `flowdone`,
-`flows`, `gate`, `gitpath`, `guard`, `layout`, `place`, `simplestory` and `worktree`. `busagent`,
-`buscli`, `busview`, `cli`, `conductor` and `supervisor/progress.py` import it.
+Layer: it imports `busgit`, `busoverlap`, `busstore`, `common`, `conductrec`, `epicstory`,
+`flowdone`, `flows`, `gate`, `gitpath`, `guard`, `layout`, `place`, `side`, `simplestory` and
+`worktree`. `busagent`, `buscli`, `busside`, `busview`, `cli`, `conductor`, `sidecli` and
+`supervisor/progress.py` import it.
 """
 import contextlib
-import os
 from pathlib import Path
-import shutil
 import sys
-import tempfile
 from typing import NamedTuple, Optional
 
 from . import (
-    busoverlap, busstore, common, conductrec, epicstory, flowdone, flows, gate, gitpath, guard,
-    layout, place, simplestory, worktree)
+    busgit, busoverlap, busstore, common, conductrec, epicstory, flowdone, flows, gate, gitpath,
+    guard, layout, place, side, simplestory, worktree)
 
 MARKS = 'bus.json'
 LOCK = 'bus.lock'  # in the flow folder: one process at a time posts the facts of a flow
 RETRY_S = 60  # after a failed post
-GIT_S = 30  # for one Git read
 START, STAGE, END = 'start', 'stage', 'end'  # the field `fact`
 MERGED, FAILED, BLOCKED, STOPPED = 'merged', 'failed', 'blocked', 'stopped'
 ENDED = 'ended'  # the stage of a story that ended, and the result when no record says more
 MERGE = 'merge'  # the stage of the last look at a blocked story: it is no new start
 WAITING = ('queued', 'merging')  # an ended story in one of these step states did not start again
+WORKING = 'working'  # the stage of a side task
 TITLE_CHARS = 200
 TEXTS = {START: 'the story starts in the stage {}', STAGE: 'the story goes to the stage {}',
          END: 'the story ended: {}'}
+SIDE_TEXTS = {START: 'the side task starts', END: 'the side task ended: {}'}
 NEW_MARK = {'cycle': 0, 'seen': 0, 'stage': None, 'end': None, 'place': None}
 
 
@@ -83,6 +92,7 @@ class Story(NamedTuple):
     started: bool
     waits: bool  # its step is in WAITING
     place: list  # the folder, the branch and the run session that the records name
+    side_work: Optional[dict] = None  # of a side task: its worktree or {}; None for a story
 
 
 class Fact(NamedTuple):
@@ -95,21 +105,27 @@ class Fact(NamedTuple):
 
 # what the records say ----------------------------------------------------------------------------
 
+def _flow_end(info, record):
+    """STOPPED or `done` when the whole flow has no more work, else None."""
+    state, conductor = info.get('state'), (record or {}).get('state')
+    # a takeover (`flow rebuild`) leaves the state `paused`, and nothing resumes this flow again
+    if STOPPED in (state, conductor) or info.get('taken_over') \
+            or state == 'stopping' and not (info.get('stop') or {}).get('after_task'):
+        return STOPPED
+    # `flowdone.reopen` opens the flow only, not the record
+    return flows.DONE if state == flows.DONE or conductor in conductrec.FINAL else None
+
+
 def result_of(info, record, story):
     """How the story ended, or None while it is live (also in a paused flow, and while a decision
     works on its merge conflict). info: flow.json; record: conductor.json or None; story: its id."""
-    state, conductor = info.get('state'), (record or {}).get('state')
-    final = conductor in conductrec.FINAL  # `flowdone.reopen` opens the flow only, not the record
-    # a takeover (`flow rebuild`) leaves the state `paused`, and nothing resumes this flow again
-    stopped = STOPPED in (state, conductor) or bool(info.get('taken_over')) \
-        or state == 'stopping' and not (info.get('stop') or {}).get('after_task')
+    end = _flow_end(info, record)
     if simplestory.is_virtual(info, story):
-        if stopped:
-            return STOPPED
-        if state == flows.DONE or final:
-            return flowdone.INCOMPLETE if info.get('result') == flowdone.INCOMPLETE else 'done'
-        return None
+        if end == flows.DONE and info.get('result') == flowdone.INCOMPLETE:
+            return flowdone.INCOMPLETE
+        return end
     step = (info.get('steps') or {}).get(story) or {}
+    final = (record or {}).get('state') in conductrec.FINAL
     if step.get('state') == 'done':
         return MERGED
     if step.get('state') == FAILED:
@@ -117,14 +133,29 @@ def result_of(info, record, story):
     if step.get('state') == BLOCKED and (
             record is None or final or not flowdone.conflicted(step)):
         return BLOCKED
-    if stopped:
+    if end == STOPPED:
         return STOPPED
-    over = final or state == flows.DONE or conductrec.story(record, story)['stage'] == ENDED
-    return ENDED if over else None
+    return ENDED if end or conductrec.story(record, story)['stage'] == ENDED else None
+
+
+def _side_stories(info, record):
+    """The `Story` of each side task of the flow. `side.mark_stopped` leaves an `ended` task, so the
+    end of the whole flow ends it here."""
+    end, out = _flow_end(info, record), []
+    for sid, task in side.tasks_of(info['flow']).items():
+        state, work = task.get('state'), task.get('work') or {}
+        if work.get('kind') != 'worktree':
+            work = {}  # `--dir`, or no work place: no folder and no files
+        out.append(Story(
+            id=sid, trail=[WORKING] if task.get('ran') else [], stage=WORKING,
+            result={'done': flows.DONE, 'stopped': STOPPED, 'ended': end}.get(state),
+            started=state != 'starting', waits=False,
+            place=[work.get('path'), work.get('branch'), None], side_work=work))
+    return out
 
 
 def stories(info, record):
-    """The `Story` of each story of the flow, not of the virtual story `epic`."""
+    """The `Story` of each story and each side task of the flow, not of the virtual story `epic`."""
     saved, trails = (record or {}).get('stories') or {}, (record or {}).get('trail') or {}
     simple, steps = simplestory.is_simple(info), info.get('steps') or {}
     if simple:  # the flow holds what a step holds for the story of an epic
@@ -142,7 +173,7 @@ def stories(info, record):
                          or story['run_session']),
             waits=not simple and state in WAITING,
             place=[step.get('worktree'), step.get('branch'), story['run_session']]))
-    return out
+    return [*out, *_side_stories(info, record)]
 
 
 def find(flow, sid):
@@ -151,6 +182,28 @@ def find(flow, sid):
     record = info and conductrec.read(flow)
     found = stories(info, record) if info else ()
     return info, record, next((story for story in found if story.id == sid), None)
+
+
+def _live_of(flow, sid):
+    """The live record of the story sid of the flow, or {}."""
+    return next((live for live in busstore.live() if (live['flow'], live['story']) == (flow, sid)),
+                {})
+
+
+def side_place(flow, sid):
+    """(repository, channel) of the side task sid. FlowError: the flow does not have it."""
+    info, record, story = find(flow, sid)
+    if story is None:
+        raise flows.FlowError(f'unknown address {flow}/{sid}: the side task is not in the flow')
+    work = _work(info, record, story)
+    return work['repo'], _channel(info, work, _live_of(flow, sid))
+
+
+def target_channel(info, part):
+    """The channel of a direct message to the part of the flow: a side task can have its own."""
+    if side.ID_RE.fullmatch(part):
+        return side_place(info['flow'], part)[1]
+    return info.get('git_dir') or ''
 
 
 def owed(mark, story):
@@ -189,81 +242,7 @@ def owed(mark, story):
     return out
 
 
-# what Git says -----------------------------------------------------------------------------------
-
-def _git(folder, *argv, env=None):
-    """The output of a Git read in folder, or None."""
-    code, out = common.run_quiet(['git', *argv], cwd=str(folder), timeout=GIT_S, stderr=False,
-                                 env=env)
-    return out if code == 0 else None
-
-
-def _names(out):
-    return worktree.without_runner(name for name in (out or '').split('\0') if name)
-
-
-def _known(folder, names):
-    """The names that Git can read here. The branch of a base can be on the remote only: it must not
-    end the read of the other one."""
-    names = [name for name in names if name]
-    return names if len(names) < 2 else [
-        name for name in names
-        if _git(folder, 'rev-parse', '--verify', '-q', f'{name}^{{commit}}')]
-
-
-def _git_dir(folder):
-    """The Git folder of the checkout folder, which the file `.git` of a linked worktree names: this
-    read needs no process."""
-    git_dir = Path(folder) / '.git'
-    if git_dir.is_file():
-        git_dir = Path(folder, os.fsdecode(git_dir.read_bytes()).partition('gitdir:')[2].strip())
-    return git_dir
-
-
-def _in_merge(folder):
-    """True while a merge is open in the checkout folder."""
-    return (_git_dir(folder) / 'MERGE_HEAD').exists()
-
-
-def _diff(folder, since):
-    """The tracked files that differ from the commit since, as `git diff` prints them, or None.
-
-    `git diff` takes `index.lock` and writes the index again when a file has a new time only. An agent
-    works in this folder, and its `git add` or `git commit` would fail then. So Git reads a copy of the
-    index. With no refresh at all (`diff.autoRefreshIndex`), it would list each such file."""
-    with tempfile.TemporaryDirectory(prefix='ap-index-') as tmp:
-        index = Path(tmp) / 'index'
-        with contextlib.suppress(FileNotFoundError):  # no index: an empty one for Git too
-            # copy2 keeps the time: Git reads the text of each file that is as new as the index
-            shutil.copy2(_git_dir(folder) / 'index', index)
-        return _git(folder, 'diff', '--name-only', '--no-renames', '-z', since, '--',
-                    env={**os.environ, 'GIT_INDEX_FILE': str(index)})
-
-
-def _changed(folder, bases):
-    """The files that differ from the newest commit that `HEAD` shares with one of bases, and the
-    untracked ones with no config; None when Git cannot say it. With no such commit, only the files
-    with no commit. With an open merge, Git cannot say it: the files that the merge brings are no work
-    of the story, and no commit has them in its history yet."""
-    bases = _known(folder, bases)
-    since = bases and _git(folder, 'merge-base', 'HEAD', *bases) or 'HEAD'
-    tracked = _diff(folder, since)
-    new = _git(folder, 'ls-files', '--others', '--exclude-standard', '-z')
-    return None if tracked is None or new is None or _in_merge(folder) \
-        else list(dict.fromkeys([*_names(tracked),
-                                 *(name for name in _names(new) if not place.is_config(name))]))
-
-
-def _own_files(repo, bases, head):
-    """The files of the own commits of a story, which no one of bases has: no file of a merge into its
-    branch."""
-    bases = _known(repo, bases) if repo and head else ()
-    if not bases:
-        return []
-    out = _git(repo, 'log', '--no-show-signature', '--first-parent', '--no-merges', '--no-renames',
-               '--name-only', '--format=', '-z', head, '--not', *bases, '--')
-    return list(dict.fromkeys(_names(out)))
-
+# what the work place says ------------------------------------------------------------------------
 
 def _session(session):
     """The session.json of a session id or folder, or {}."""
@@ -286,12 +265,19 @@ def _run_work(info, session):
 
 
 def _work(info, record, story):
-    """Where the story works and what the records name: {folder, branch, bases, since, commit,
+    """Where the story works and what the records name: {folder, repo, branch, bases, since, commit,
     request}. The work of the story is what bases do not have, and its own commits are what since does
-    not have. The folder is None for a removed worktree."""
+    not have. The folder is None for a removed worktree, and repo is the repository of the work."""
+    repo = info.get('repo')
+    if story.side_work is not None:
+        work = story.side_work
+        base = [work.get('base_sha')]
+        return {'folder': work.get('path'), 'repo': work.get('repo') or repo,
+                'channel': work.get(side.CHANNEL), 'branch': work.get('branch'), 'bases': base,
+                'since': base, 'commit': None, 'request': None}
     if not simplestory.is_simple(info):
         step = info['steps'][story.id]
-        return {'folder': step.get('worktree'), 'branch': step.get('branch'),
+        return {'folder': step.get('worktree'), 'repo': repo, 'branch': step.get('branch'),
                 'bases': [step.get('base')],
                 'since': [step.get('forked_from') or step.get('base')],
                 'commit': step.get('published_sha'), 'request': step.get('pr')}
@@ -302,18 +288,25 @@ def _work(info, record, story):
     # a run in the checkout can go on with a branch that had commits before the flow
     bases = [base or info.get('base_branch'), info.get('start_commit')]
     branch = run.get('branch') or (info.get('no_request') or {}).get('branch') or branch
-    return {'folder': folder, 'branch': branch, 'bases': bases, 'since': bases,
+    return {'folder': folder, 'repo': repo, 'branch': branch, 'bases': bases, 'since': bases,
             'commit': (published.get('proof') or {}).get('head'), 'request': published.get('pr')}
 
 
 def config_files(flow, info):
     """The runner config files that can name a secret of a flow: of its repository, of each work
     folder of its record and of each session, also with `--config-dir`. A story branch can have its
-    own config. info: flow.json, or None. A removed folder gives no file."""
+    own config, and so can the worktree, the repository or the `--dir` folder of a side task. info:
+    flow.json, or None. A removed folder gives no file."""
     info = info or {}
     runs = [(folder, ()) for folder in (
         info.get('repo'), (info.get('run') or {}).get('path'), epicstory.worktree_of(info),
         *(step.get('worktree') for step in (info.get('steps') or {}).values()))]
+    for task in side.tasks_of(flow).values() if info else ():
+        work = task.get('work') or {}
+        if work.get('kind') == 'worktree':
+            runs += [(work.get('path'), ()), (work.get('repo'), ())]
+        elif work.get('kind') == 'dir' and work.get('path'):  # also of the repository around it
+            runs += [(top, ()) for top in (work['path'], *gitpath.checkout_tops(work['path']))]
     for sid, meta in guard.session_metas().items():
         if meta.get('flow') == flow:
             state = common.read_dict(common.state_root() / 'sessions' / sid / 'state.json')
@@ -334,29 +327,40 @@ def ending(flow, sid):
     return ended
 
 
+def _channel(info, work, old):
+    """The common Git folder of the repository of the work: files of two repositories never compare.
+    old: the live record before or {}. It and the side record (work) keep the answer for a
+    repository that is gone. With neither of them, the answer is '': never the channel of the flow."""
+    if work['repo'] == info.get('repo'):
+        return info.get('git_dir') or ''
+    return work.get('channel') or str(common.git_common_dir(work['repo']) or '') \
+        or old.get('channel') or ''
+
+
 def _live_record(info, story, work, old, started):
     """(the new live record of the story, True when Git gave its files). old: the record before, or
     {}. started: the time of a start that is due now, or None."""
     t, folder = common.now(), work['folder']
     there = bool(folder) and Path(folder).is_dir()
-    names = _changed(folder, work['bases']) if there else None
+    names = busgit.changed(folder, work['bases']) if there else None
     seen = old.get('files') if isinstance(old.get('files'), dict) else {}
     if names is not None:
-        if simplestory.is_simple(info) and not info.get('run'):  # the checkout of the user
+        # the checkout of the user: a side task never works there
+        if simplestory.is_simple(info) and story.side_work is None and not info.get('run'):
             before = info.get('baseline') or {}
             names = [name for name in names if name not in before
                      or worktree.file_state(Path(folder) / name) != before[name]]
-        elif info.get('repo'):  # a config copy that an agent or the driver committed
+        elif work['repo']:  # a config copy that an agent or the driver committed
             names = [name for name in names if not place.is_config(name)
                      or worktree.file_state(Path(folder) / name)
-                     != worktree.file_state(Path(info['repo']) / name)]
+                     != worktree.file_state(Path(work['repo']) / name)]
         # the old record has the names as the bus stores them: `[hidden]` for one with a secret
         stored = busstore.safe_names(names, info.get('repo'), config_files(info['flow'], info))
         seen = {name: seen.get(old_name, t) for name, old_name in zip(names, stored)}
-    head = _git(folder, 'rev-parse', '--verify', '-q', 'HEAD') if there else None
-    here = _git(folder, 'symbolic-ref', '--short', '-q', 'HEAD') \
+    head = busgit.read(folder, 'rev-parse', '--verify', '-q', 'HEAD') if there else None
+    here = busgit.read(folder, 'symbolic-ref', '--short', '-q', 'HEAD') \
         if there and not work['branch'] else None
-    return {'flow': info['flow'], 'story': story.id, 'channel': info.get('git_dir') or '',
+    return {'flow': info['flow'], 'story': story.id, 'channel': _channel(info, work, old),
             'stage': story.stage, 'branch': work['branch'] or here or old.get('branch'),
             'request': work['request'] or old.get('request'),
             'commit': head or old.get('commit') or work['commit'],
@@ -366,11 +370,11 @@ def _live_record(info, story, work, old, started):
 def _end_fields(info, work, record, old):
     """The fields that only an end fact has: the commit and the files of the story."""
     commit = work['commit']
-    if not commit and simplestory.is_simple(info) and record['branch'] and info.get('repo'):
-        commit = _git(info['repo'], 'rev-parse', '--verify', '-q',
-                      f"refs/heads/{record['branch']}^{{commit}}")
+    if not commit and simplestory.is_simple(info) and record['branch'] and work['repo']:
+        commit = busgit.read(work['repo'], 'rev-parse', '--verify', '-q',
+                             f"refs/heads/{record['branch']}^{{commit}}")
     commit = commit or record['commit']
-    names = list(dict.fromkeys([*_own_files(info.get('repo'), work['since'], commit),
+    names = list(dict.fromkeys([*busgit.own_files(work['repo'], work['since'], commit),
                                 *record['files'], *(old.get('files') or ())]))
     return {'commit': commit, 'files': names[:busstore.MAX_FILES],
             'more': len(names[busstore.MAX_FILES:])}
@@ -428,8 +432,7 @@ def _look(info, record, story, started=None):
     (`_work`, the live record before or {}, the new one, `config_files`, True when Git gave the
     files)."""
     flow = info['flow']
-    old = next((live for live in busstore.live()
-                if (live['flow'], live['story']) == (flow, story.id)), {})
+    old = _live_of(flow, story.id)
     work = _work(info, record, story)
     live, read = _live_record(info, story, work, old, started)
     configs = config_files(flow, info)
@@ -442,11 +445,12 @@ def _post(info, record, marks, story, facts):
     """Post the facts of one story. Each mark comes after its post, and the end removes the live
     record before its mark: a kill repeats the step, and the key posts nothing again. True when the
     live record of a live story has the files of now."""
-    flow, repo, title = info['flow'], info.get('repo'), _title(info, story)
+    flow, repo = info['flow'], info.get('repo')
+    texts, title = (TEXTS, _title(info, story)) if story.side_work is None else (SIDE_TEXTS, '')
     starts = any(fact.fact == START for fact in facts)
     work, old, live, configs, read = _look(info, record, story, common.now() if starts else None)
     for fact in facts:
-        text = TEXTS[fact.fact].format(fact.value)
+        text = texts[fact.fact].format(fact.value)
         ends = fact.fact == END
         busstore.post({
             'channel': live['channel'], 'author': f'{flow}/{story.id}', 'kind': busstore.FACT,
@@ -515,7 +519,7 @@ def _fault(flow, exc):
 
 # the compare -------------------------------------------------------------------------------------
 
-def _side(live, plans):
+def _compared(live, plans):
     """The story of a live record for `busoverlap.tell`. plans: the plans folder."""
     files = live.get('files')
     return {'address': f"{live['flow']}/{live['story']}", 'started': live.get('started') or 0,
@@ -523,12 +527,10 @@ def _side(live, plans):
 
 
 def _at_work(live):
-    """(flow.json, the folder of the story) of a live record; (None, None) when the records of its
-    flow say that the story ended, or when they do not have it."""
+    """`_work` of the story of a live record, or None when the records of its flow say that the story
+    ended, or when they do not have it."""
     info, record, story = find(live['flow'], live['story'])
-    if story is None or story.result:
-        return None, None
-    return info, _work(info, record, story)['folder']
+    return None if story is None or story.result else _work(info, record, story)
 
 
 def _compare(flow, sids):
@@ -538,19 +540,19 @@ def _compare(flow, sids):
     for mine in board:
         if mine['flow'] != flow or mine['story'] not in sids:
             continue
-        info, folder = _at_work(mine)
-        if info is None:
+        work = _at_work(mine)
+        if work is None:
             continue
-        plans = layout.plans_dir(info['repo'])[0]
-        side = _side(mine, plans)
+        plans = layout.plans_dir(work['repo'])[0]
+        compared = _compared(mine, plans)
         for live in board:
-            other = _side(live, plans)
+            other = _compared(live, plans)
             if live is mine or live['channel'] != mine['channel'] \
-                    or not side['files'].keys() & other['files'].keys():
+                    or not compared['files'].keys() & other['files'].keys():
                 continue
-            found, place_of_other = _at_work(live)
-            if found and not gitpath.same(folder, place_of_other):
-                busoverlap.tell(side, other, mine['channel'], info['repo'])
+            found = _at_work(live)
+            if found and not gitpath.same(work['folder'], found['folder']):
+                busoverlap.tell(compared, other, mine['channel'], work['repo'])
 
 
 def sync(flow):

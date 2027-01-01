@@ -44,7 +44,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from . import common, conductrec, ini, notify, resources
+from . import busrules, common, conductrec, ini, notify, resources
 from .patterns import REVIEW_APPLY_Q
 
 
@@ -338,6 +338,7 @@ command needs the flow. Answer a prompt with `--by agent`. Add a question in thi
 
 {commands}
 
+{chat_section()}
 ## The Result Contract
 
 Write exactly one JSON object to `{result_path}`:
@@ -350,6 +351,17 @@ Write exactly one JSON object to `{result_path}`:
 
 Use only the keys `outcome`, `summary` and, for `asked` only, `qid`. Write the file last.
 The driver checks each outcome against the real state. A wrong claim counts as `gave-up`.
+"""
+
+
+def chat_section():
+    """The section with the rules of the team chat: fixed text only."""
+    rules = '\n'.join(f'- {rule}' for rule in busrules.RULES)
+    return f"""{busrules.HEADING}
+
+The command `autopilot-bus` is not a driver command, so "The Commands" does not forbid it.
+
+{rules}
 """
 
 

@@ -62,12 +62,17 @@ class DecisionMixin:
 
     def decide_env(self):
         """The environment of the model: no host session variable and no session of this
-        supervisor, with the real state folder."""
+        supervisor, with the real state folder and the team chat. A problem of the chat gives a
+        line in the log, and the model starts with no bus."""
         env = hostenv.clean_env()
         env['AUTOPILOT_STATE_DIR'] = str(common.state_root())
         env.pop('AUTOPILOT_SESSION', None)
         env.update(NO_COLOR='1', PYTHONUTF8='1', AUTOPILOT_PYTHON=sys.executable)
         env[hostenv.DECISION_ENV] = '1'
+        try:
+            self.add_chat(env)
+        except OSError as exc:
+            self.bus_fault(exc)
         return env
 
     def run_decide(self):

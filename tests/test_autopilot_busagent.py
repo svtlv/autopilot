@@ -15,7 +15,7 @@ sys.path.insert(0, str(TESTS.parent / 'cli'))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import test_autopilot_busfacts as busfacts_tests  # noqa: E402  (a name for each class: none runs here)
 from autopilot_driver import (  # noqa: E402
-    busagent, busfacts, busstore, busview, common, endpass, flows, mirror)
+    busagent, busfacts, busstore, busview, common, endpass, flows, mirror, side)
 
 FLOW, PR = busfacts_tests.FLOW, busfacts_tests.PR
 HERE, OTHER = busfacts_tests.CHANNEL, str(Path('/work/shop/.git'))  # HERE: the repository `r`
@@ -389,6 +389,107 @@ class Say(Case):
         self.assertEqual(self.facts(), [])
 
 
+    def test_a_secret_of_the_folder_of_a_dir_task_is_refused(self):
+        self.two_stories()
+        top, around = self.tmp / 'lib', 'token-of-the-repository'
+        work = top / 'sub'
+        (top / '.git').mkdir(parents=True)
+        self.config(work / '.ralphex')
+        self.config(top / '.ralphex', around)
+        self.task(work={'kind': 'dir', 'path': str(work), 'repo': None})
+        agent = self.agent('s1')
+        for token in (TOKEN, around):
+            with self.subTest(token):
+                line, = self.lines(agent.say(f'it is {token}'), agent.address)
+                self.assertIn('secret-value', line)
+        self.assertEqual(self.facts(), [])
+
+    @unittest.skipIf(os.name == 'nt' or os.geteuid() == 0, 'no folder permissions to take away')
+    def test_a_locked_folder_of_a_dir_task_does_not_stop_the_chat(self):
+        self.two_stories()
+        top = self.tmp / 'lib'
+        work = top / 'locked' / 'sub'
+        work.mkdir(parents=True)
+        (top / '.git').mkdir()
+        self.config(top / '.ralphex')
+        self.task(state='done', work={'kind': 'dir', 'path': str(work), 'repo': None})
+        (top / 'locked').chmod(0)
+        self.addCleanup((top / 'locked').chmod, 0o755)
+        self.said(self.me.say('hello', PEER))
+        # the repository above the locked folder can still be read
+        self.assertIn('secret-value', self.refused(self.me.say(f'it is {TOKEN}', PEER)))
+
+    @unittest.skipIf(os.name == 'nt', 'a symbolic link needs a privilege on Windows')
+    def test_a_link_loop_of_a_dir_task_does_not_stop_the_chat(self):
+        self.two_stories()
+        loop = self.tmp / 'loop'
+        loop.symlink_to(loop)
+        self.task(state='done', work={'kind': 'dir', 'path': str(loop), 'repo': None})
+        self.said(self.me.say('hello', PEER))
+
+    def test_a_task_that_goes_away_during_a_direct_message_is_refused(self):
+        self.two_stories()
+        self.task()
+        ending = busfacts.ending
+
+        def rolled_back(flow, part):  # the start of the task fails after the check of the address
+            with side.edit(flow) as tasks:
+                tasks.clear()
+            return ending(flow, part)
+
+        with mock.patch.object(busfacts, 'ending', rolled_back):
+            self.assertIn('s1', self.refused(self.me.say('hello', f'{FLOW}/s1')))
+        self.assertEqual(self.facts(), [])
+
+    def test_the_address_check_reads_the_side_tasks_one_time(self):
+        self.two_stories()
+        self.task(state='starting')
+        tasks_of, seen = side.tasks_of, []
+
+        def removed_after_one_read(flow):  # the start fails between two reads
+            seen.append(flow)
+            return tasks_of(flow) if len(seen) == 1 else {}
+
+        with mock.patch.object(side, 'tasks_of', removed_after_one_read):
+            self.assertRaisesRegex(flows.FlowError, 'did not start', busview.target, f'{FLOW}/s1')
+
+    def test_a_side_task_that_did_not_start_gets_no_direct_message(self):
+        self.two_stories()
+        for state in ('starting', 'stopped'):
+            with self.subTest(state):
+                self.task(state=state)
+                self.assertIn('did not start', self.refused(self.me.say('hello', f'{FLOW}/s1')))
+        self.assertEqual(self.facts(), [])
+        self.task(state='stopped', ran=busfacts_tests.START_T)  # it ran: no other task gets the id
+        self.said(self.me.say('hello', f'{FLOW}/s1'))
+
+    def test_an_agent_with_no_channel_sees_its_direct_messages_only(self):
+        self.post('a channel of nobody', channel='')
+        self.direct('for the peer', to=PEER, channel='')
+        self.direct('for me', channel='')
+        lost = self.agent('1', channel='')
+        line, = self.read(lost)
+        self.assertTrue(line.endswith(' · for me'), line)
+        self.assertIn('No message found.', lost.search('peer'))
+        busstore.write_live({'flow': FLOW, 'story': '2', 'channel': '', 'files': {}}, None, ())
+        self.assertIn('No story is live.', lost.who())
+        self.assertIn('`read` shows this message to no agent', lost.say('is anybody there'))
+        self.assertEqual(self.facts()[-1]['text'], 'is anybody there')  # the owner reads it
+        self.assertIn('is anybody there', self.agent(PEER.rpartition('/')[2]).search('anybody', True))
+
+    def test_a_direct_message_to_a_side_task_goes_to_the_channel_of_its_work(self):
+        self.two_stories()
+        lib = self.tmp / 'lib'
+        lib.mkdir()
+        self.task(work={'repo': str(lib)})
+        with mock.patch.object(common, 'git_common_dir', return_value=lib / '.git'):
+            self.said(self.me.say('hello', f'{FLOW}/s1'))
+        self.assertEqual(self.facts()[-1]['channel'], str(lib / '.git'))
+        self.assertEqual(self.read(self.peer), ['No new message.'])
+        far = self.agent('s1', channel=str(lib / '.git'))
+        self.assertIn('hello', far.search('hello'))
+
+
 class Limits(Case):
     def setUp(self):
         super().setUp()
@@ -450,7 +551,11 @@ class Address(Case):
                 (epic, {'kind': 'plan', 'mode': 'design'}, 'design'),
                 (epic, {'kind': 'plan', 'mode': 'design-review'}, 'design'),
                 (simple, {'kind': 'plan'}, 'simple'), (simple, {'kind': 'run'}, 'simple'),
-                (epic, {'kind': 'run'}, 'flow'), (None, {'kind': 'run'}, 'flow')):
+                (epic, {'kind': 'run'}, 'flow'), (None, {'kind': 'run'}, 'flow'),
+                (epic, {'kind': 'decide', 'story': 'epic'}, 'epic'),
+                (epic, {'kind': 'decide', 'story': None, 'budget_story': '2a'}, '2a'),
+                (simple, {'kind': 'decide', 'story': None, 'budget_story': 'simple'}, 'simple'),
+                (epic, {'kind': 'decide', 'story': None, 'budget_story': None}, 'flow')):
             with self.subTest(info=info, meta=meta):
                 self.assertEqual(busagent.part_of(info, meta), part)
 

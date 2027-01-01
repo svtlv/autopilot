@@ -22,7 +22,8 @@ the outbox. `busshim` is the side of the agent.
 
 An unusable folder or a full disk is an OSError. The bus is help only: the caller goes on without it.
 
-Layer: it imports `common`, `decidejob` and `gitpath`. `busshim` and the supervisor import it.
+Layer: it imports `common`, `decidejob` and `gitpath`. `busshim`, `busside` and the supervisor
+import it.
 """
 import contextlib
 import json

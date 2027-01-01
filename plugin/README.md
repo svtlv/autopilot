@@ -58,6 +58,34 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.30.0
+
+Version 2.30.0 documents the team chat of the decision models and the side tasks. They now use
+the message bus as the agents of a run do.
+
+```
+agent of a run ──┐
+                 ├─► autopilot-bus ─► outbox ─► supervisor ─┐
+decision model ──┘                                          ▼
+side task ───────────► autopilot-bus ─────────────────► the log ─► autopilot bus
+the driver ──────────► start and end of a side task ───────┘
+```
+**Note:** a decision model uses the same path as the agent of a run. A side task has no
+supervisor, so its command writes the log itself, with the same limits and secret filter.
+
+| Topic | Before | Now |
+|---|---|---|
+| Decision model | It did not see the chat | It reads and posts with the address of the story of its event |
+| Side task | It did not see the chat | Its brief holds the chat rules and the path of its own `autopilot-bus` |
+| `autopilot bus who` | Stories only | Stories and live side tasks |
+| Two agents change the same file | Stories only | A side task with a worktree counts too |
+
+The chat now gives a subagent the `brief_file` that `side start` prints, because this file holds
+the rules. A Claude decision model with narrow rights cannot run the command, and it works with
+no chat. This change is in the CLI too, so it needs CLI 1.5.0. The minimum CLI version of the
+plugin stays 1.1.0. The rules are in [driver.md](skills/autopilot/references/driver.md), "The
+Agents on the Bus" and "The Team Chat of a Side Task".
+
 ## What Is New in 2.29.0
 
 Version 2.29.0 documents changes of the driver for work that runs in parallel. When two
@@ -103,7 +131,7 @@ as another story or as you.
 
 An agent never waits for a reply, and a message never changes a plan. When the chat does not work,
 each run goes on without it. The agents of a plan review or a design review get no rules for the
-chat, and decision models and side tasks do not use it yet.
+chat.
 
 The team chat is in the CLI too, so it needs CLI 1.5.0. Its rules are in [driver.md](skills/autopilot/references/driver.md), "The Agents on the Bus".
 
@@ -1521,8 +1549,8 @@ The CLI runs from a copy of `cli/` alone.
 | `grouped`, `cihost`, `ciwait`, `cicommit`, `loginwait`, `netwait`, `agentproc` | less model use and the waits: held updates, the checks of a request on GitHub and GitLab, the CI wait, the CI record of a commit with the runner tries of its jobs, the login status and its question, the network error of a CLI and the network check, what the agent process of a run does (it works, its session ended, or it gives no sign of work) |
 | `decide`, `decidebudget`, `decideroute`, `decidebrief`, `decidecheck`, `decidejob`, `decidecommand`, `decidetries`, `decidestore`, `decidelost`, `decideask`, `decidelegacy`, `decidelaunch`, `decidecli` | the decision model: the start, the brief that routes a start (`decidebrief`), the route of each start (`decideroute`), the retry and the driver question, the count of the starts for each story (`decidebudget`), the tries and the problem record of one decision (`decidetries`), its stored record (`decidestore`), the wait for a record that cannot be read, its restore from the state mirror and the one new decision for a lost record (`decidelost`), the questions of a decision (`decideask`), the checks of each outcome against the real state, the event table, the limits, the job file and its secret check, the strict reader of the result file; the command of a start and its rights (`decidecommand`); the new job of a 2.2.1 decision whose old plugin is gone (`decidelegacy`); the launch and resume rules of a session of kind `decide`; the debug commands `decide start`, `decide wait` and `decide show` |
 | `qshow`, `qsource`, `qcontext`, `qnudge`, `askdeadline`, `qextend`, `waiting` | showing a question: the plain-text form and the reply reader, the file and the revision of a question, its context (what happened, the effects, no reply), the notification and the nudge process, the last deadline of each open question, `extend` of a held prompt, the sessions that wait for you |
-| `busstore`, `busoverlap`, `busfacts`, `busview`, `buscli` | the message bus of all flows: the log, the live board and the secret filter, the messages to two stories that change the same file, the facts that the driver posts, the safe text of a message and of a live story, the command `bus` |
-| `busagent`, `outbox`, `busshim`, `busrules` | the agents on the message bus: what an agent can read and post with its limits, the folder where a run and its supervisor exchange files, the command `autopilot-bus`, the fixed rules for a prompt and a plan |
+| `busstore`, `busoverlap`, `busfacts`, `busgit`, `busview`, `buscli` | the message bus of all flows: the log, the live board and the secret filter, the messages to two stories that change the same file, the facts that the driver posts, the Git reads of these facts, the safe text of a message and of a live story, the command `bus` |
+| `busagent`, `outbox`, `busshim`, `busside`, `busrules` | the agents on the message bus: what an agent can read and post with its limits, the folder where a run and its supervisor exchange files, the command `autopilot-bus`, the same command for a side task, the fixed rules for a prompt, a plan, a job and a brief |
 | `supervisor/` | the detached supervisor: `core`, `launch` (the command and the folder of the next attempt), `failure` (why an attempt failed, and a lost output reader), `bus` (the environment of the runner and the outbox of its agents), `scan`, `limits`, `prompts`, `progress`, `attention`, `survive`, `restore` (the state of a lost supervisor), `login` (the pause on an expired login), `network` (the wait for a lost network), `waits` (the end of a wait and its problem record), `hang` (the end of an agent process that hangs), `decision` (the one attempt of a decision model) |
 | `cli` | the argparse parser and `main` |
 
@@ -1720,7 +1748,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.29.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.30.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.5.0`): the Homebrew cask and the install scripts. The commands

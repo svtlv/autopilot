@@ -261,6 +261,19 @@ class Who(Case):
             self.assertEqual(self.bus('who'), 'No story is live.\n')
         self.assertEqual(len(busstore.live()), 1)
 
+    def test_a_live_side_task_with_its_branch_and_files_and_no_done_task(self):
+        self.epic()
+        for sid, state in (('s1', 'running'), ('s2', 'done')):
+            self.task(sid, state=state)
+        self.git.side_effect = lambda _folder, name, *_, **_env: \
+            {'diff': 'a.py\0', 'ls-files': ''}.get(name)
+        self.sync()
+        lines = self.lines('who')
+        self.assertIn(f'r · {FLOW}/s1 · stage working · branch side/s1', lines)
+        self.assertEqual(lines[lines.index(f'r · {FLOW}/s1 · stage working · branch side/s1') + 1],
+                         '  a.py')
+        self.assertFalse([line for line in lines if f'{FLOW}/s2' in line])
+
     def test_a_record_whose_flow_is_not_here_does_not_show(self):
         busstore.write_live({'flow': 'gone', 'story': '1', 'channel': HERE, 'files': {}})
         self.assertEqual(self.bus('who'), 'No story is live.\n')
@@ -376,6 +389,15 @@ class Say(Case):
         self.change(state='done', publish={'pr': PR}, run={'branch': 'run-1'})
         self.assertEqual(self.say('--to', f'{FLOW}/simple', 'hello')['ended'],
                          {'result': 'done', 'branch': 'run-1', 'request': PR})
+
+    def test_a_direct_message_to_a_side_task_goes_to_the_channel_of_its_work(self):
+        self.epic()
+        lib = self.tmp / 'lib'
+        lib.mkdir()
+        self.task(work={'repo': str(lib)})
+        with mock.patch.object(common, 'git_common_dir', return_value=lib / '.git'):
+            self.say('--to', f'{FLOW}/s1', 'hello')
+        self.assertEqual(self.facts()[-1]['channel'], str(lib / '.git'))
 
     def test_the_addresses_of_a_flow(self):
         self.epic()

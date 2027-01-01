@@ -5,6 +5,7 @@ that only print a version. No test starts a real tool or reads a real config. No
 key.
 """
 import contextlib
+import errno
 import io
 import json
 import os
@@ -283,6 +284,122 @@ class GitLookup(SetupCase):
         with mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin')}):
             self.assertIsNone(common.git_root())
         self.assertFalse(marker.exists())
+
+    @unittest.skipIf(os.name == 'nt' or os.geteuid() == 0, 'no folder permissions to take away')
+    def test_a_git_of_a_checkout_with_an_unreadable_git_link_never_starts(self):
+        marker = self.tmp / 'started'
+        locked = self.tmp / 'locked'
+        (locked / 'git-dir').mkdir(parents=True)
+        (self.repo / '.git').symlink_to(locked / 'git-dir')
+        self.fake_git(self.repo / 'bin', marker)
+        os.chdir(self.repo)
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        with mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin')}):
+            self.assertIsNone(common.git_root())
+        self.assertFalse(marker.exists())
+
+    def test_a_look_for_the_checkout_that_fails_trusts_no_git(self):
+        (self.repo / '.git').mkdir()
+        sub = self.repo / 'sub'
+        sub.mkdir()
+        self.fake_git(self.repo / 'bin', self.tmp / 'started')
+        lstat, entry = os.lstat, os.path.realpath(sub / '.git')
+
+        def failing(path, *args, **kwargs):
+            if os.fspath(path) == entry:
+                raise OSError(errno.EIO, 'input/output error')
+            return lstat(path, *args, **kwargs)
+
+        with mock.patch.object(gitpath.os, 'lstat', failing), \
+                mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin')}):
+            self.assertIsNone(gitpath.trusted_git(str(sub)))
+            # the secret filter goes on with its own search
+            self.assertEqual(gitpath.checkout_tops(str(sub)), [Path(os.path.realpath(self.repo))])
+
+    @unittest.skipIf(os.name == 'nt', 'needs a symbolic link')
+    def test_a_git_of_the_checkout_around_a_broken_git_link_never_starts(self):
+        (self.repo / '.git').mkdir()
+        (self.repo / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
+        sub = self.repo / 'sub'
+        sub.mkdir()
+        (sub / '.git').symlink_to(self.tmp / 'gone')
+        self.fake_git(self.repo / 'bin', self.tmp / 'started')
+        with mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin')}):
+            self.assertIsNone(gitpath.trusted_git(str(sub)))
+        # the secret filter reads the configs of both folders
+        top = Path(os.path.realpath(self.repo))
+        self.assertEqual(gitpath.checkout_tops(str(sub)), [top / 'sub', top])
+
+    def test_only_a_whole_nested_repository_ends_the_search_for_the_checkout(self):
+        (self.repo / '.git').mkdir()
+        sub = self.repo / 'sub'
+        head = sub / '.git' / 'HEAD'
+        head.parent.mkdir(parents=True)
+        self.fake_git(self.repo / 'bin', self.tmp / 'started')
+        top = Path(os.path.realpath(self.repo))
+        ref = 'ref: refs/heads/main\n'
+        for text, folders, whole in ((ref, (), False), (ref, ('objects',), False),
+                                     (ref, ('refs',), False), ('no ref\n', ('objects', 'refs'), False),
+                                     # Git does not read these two as white space
+                                     ('ref:\vrefs/heads/main\n', ('objects', 'refs'), False),
+                                     ('ref:\frefs/heads/main\n', ('objects', 'refs'), False),
+                                     (ref, ('objects', 'refs'), True),
+                                     ('0' * 40 + '\n', ('objects', 'refs'), True)):
+            with self.subTest(head=text, folders=folders), \
+                    mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin')}):
+                head.write_text(text)
+                for name in ('objects', 'refs'):
+                    shutil.rmtree(sub / '.git' / name, ignore_errors=True)
+                for name in folders:
+                    (sub / '.git' / name).mkdir()
+                # Git goes on to the parent when the nested folder is no repository
+                self.assertEqual(gitpath.checkout_tops(str(sub)),
+                                 [top / 'sub'] if whole else [top / 'sub', top])
+                self.assertEqual(gitpath.trusted_git(str(sub)) is not None, whole)
+
+    def test_a_nested_repository_with_a_common_folder_does_not_end_the_search(self):
+        (self.repo / '.git').mkdir()
+        sub = self.repo / 'sub'
+        for name in ('objects', 'refs'):
+            (sub / '.git' / name).mkdir(parents=True)
+        (sub / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
+        # Git looks for `objects` and `refs` there, finds none and goes on to the parent
+        (self.tmp / 'common').mkdir()
+        (sub / '.git' / 'commondir').write_text(f"{self.tmp / 'common'}\n")
+        self.fake_git(self.repo / 'bin', self.tmp / 'started')
+        top = Path(os.path.realpath(self.repo))
+        with mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin')}):
+            self.assertEqual(gitpath.checkout_tops(str(sub)), [top / 'sub', top])
+            self.assertIsNone(gitpath.trusted_git(str(sub)))
+
+    @unittest.skipIf(os.name == 'nt' or os.geteuid() == 0, 'no folder permissions to take away')
+    def test_a_nested_repository_with_a_locked_folder_does_not_end_the_search(self):
+        (self.repo / '.git').mkdir()
+        sub = self.repo / 'sub'
+        for name in ('objects', 'refs'):
+            (sub / '.git' / name).mkdir(parents=True)
+        (sub / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
+        self.fake_git(self.repo / 'bin', self.tmp / 'started')
+        top = Path(os.path.realpath(self.repo))
+        for name in ('objects', 'refs'):
+            locked = sub / '.git' / name
+            with self.subTest(folder=name), \
+                    mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin')}):
+                locked.chmod(0o600)  # no search permission: Git goes on to the parent
+                self.addCleanup(locked.chmod, 0o755)
+                self.assertEqual(gitpath.checkout_tops(str(sub)), [top / 'sub', top])
+                self.assertIsNone(gitpath.trusted_git(str(sub)))
+                locked.chmod(0o755)
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'this system has no FIFO')
+    def test_a_pipe_that_replaces_the_head_after_the_look_does_not_block(self):
+        regular, pipe = self.tmp / 'regular', self.tmp / 'HEAD'
+        regular.write_text('ref: refs/heads/main\n')
+        os.mkfifo(pipe)
+        found = os.lstat(regular)
+        with mock.patch.object(gitpath.os, 'lstat', return_value=found):
+            self.assertFalse(gitpath._valid_head(pipe))
 
     def test_a_git_in_the_checkout_with_another_letter_case_never_starts(self):
         if not Path(str(self.repo).swapcase()).exists():
@@ -1294,7 +1411,7 @@ class Guide(RepoCase):
         self.assertEqual(raised.exception.code, 2)
 
 
-class GitLookup(SetupCase):
+class WindowsGitLookup(SetupCase):
     def test_on_windows_a_git_file_in_the_current_folder_never_starts(self):
         folder = self.tmp / 'here'
         folder.mkdir()

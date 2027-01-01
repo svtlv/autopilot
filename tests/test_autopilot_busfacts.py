@@ -24,8 +24,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    busfacts, busoverlap, busstore, cli, common, conductor, conductrec, epicstory, flowdone,
-    flowreopen, flows, supervisor, worktree)
+    busfacts, busgit, busoverlap, busstore, cli, common, conductor, conductrec, epicstory,
+    flowdone, flowreopen, flows, side, supervisor, worktree)
 from autopilot_driver.supervisor import core, decision, progress  # noqa: E402
 from test_autopilot_guard import own_sleep  # noqa: E402
 
@@ -87,6 +87,16 @@ class Case(unittest.TestCase):
         self.flow(kind='simple', **fields)
         self.stages('simple', stage)
 
+    def task(self, sid='s1', **fields):
+        """Write the side task sid into the side record: a running worktree task of the repository
+        of the flow, then the fields. `work` replaces keys of its work place."""
+        with side.edit(FLOW) as tasks:
+            found = tasks.setdefault(sid, {'id': sid, 'state': 'running', 'started': START_T, 'work': {
+                'kind': 'worktree', 'path': str(self.repo), 'repo': str(self.repo),
+                'branch': f'side/{sid}', 'base_sha': SHA}})
+            found['work'].update(fields.pop('work', {}))
+            found.update(fields)
+
     # the bus
 
     def sync(self):
@@ -125,7 +135,7 @@ class Records(Case):
 
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.object(busfacts, '_git', return_value=None)
+        patcher = mock.patch.object(busgit, 'read', return_value=None)
         self.git = patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -545,6 +555,7 @@ class WorkingSession(TwoStories):
         for info, meta, story in (
                 (epic, {'kind': 'run', 'step': '1'}, '1'), (epic, {'kind': 'design'}, None),
                 (epic, {'kind': 'decide', 'story': '1'}, '1'), (epic, {'kind': 'decide'}, None),
+                (epic, {'kind': 'decide', 'story': None, 'budget_story': '1'}, '1'),
                 (simple, {'kind': 'plan'}, 'simple'), (simple, {'kind': 'report'}, None),
                 (epic, {'kind': 'decide', 'story': '1', 'flow': None}, None)):
             with self.subTest(info=info, meta=meta), mock.patch.object(busfacts, 'refresh') as refresh:
@@ -651,6 +662,160 @@ class SimpleFlow(Records):
         self.assertFalse(set(first) & set(self.keys()[len(first):]))
 
 
+class SideTasks(TwoStories):
+    """A side task is the story `s<N>` of its flow. The story 1 of the flow is live too."""
+
+    def setUp(self):
+        super().setUp()
+        self.stages('1', 'plan')
+        self.sync()
+
+    def test_the_start_and_the_end_one_time_each(self):
+        self.task(state='starting')
+        self.assertEqual((self.new_keys(), list(self.live())), ([], ['1']))
+        self.task(state='running')
+        self.assertEqual(self.new_keys(), ['s1/1/start'])
+        record = self.live()['s1']
+        self.assertEqual(
+            (record['stage'], record['channel'], record['branch'], list(record['files'])),
+            ('working', CHANNEL, 'side/s1', ['docs/plans/p.md', 'a.py']))
+        self.task(state='ended')  # its work is open until `side done`
+        self.assertEqual((self.new_keys(), 's1' in self.live()), ([], True))
+        self.task(state='done')
+        self.assertEqual((self.new_keys(), 's1' in self.live()), (['s1/1/end'], False))
+        self.assertEqual(self.new_keys(), [])
+        start, end = [fact for fact in self.facts() if fact.get('story') == 's1']
+        self.assertEqual(
+            (start['author'], start['text'], start['stage'], end['text'], end['result']),
+            (f'{FLOW}/s1', 'the side task starts', 'working', 'the side task ended: done', 'done'))
+
+    def test_a_flow_stop_ends_a_running_task(self):
+        self.task()
+        self.sync()
+        self.change(state='stopping', stop={'after_task': False})
+        self.assertEqual(side.mark_stopped(FLOW), ['s1'])
+        self.change(state='stopped')
+        self.assertEqual((self.new_keys(), self.live()), (['1/1/end', 's1/1/end'], {}))
+        self.assertEqual(self.facts()[-1]['result'], 'stopped')
+        self.assertEqual(self.new_keys(), [])
+
+    def test_a_task_that_stops_before_it_started_gives_nothing(self):
+        self.task(state='starting')
+        self.task(state='stopped')
+        self.assertEqual((self.new_keys(), list(self.live())), ([], ['1']))
+
+    def test_an_ended_task_of_a_flow_with_no_more_work_ends_and_compares_nothing(self):
+        self.task(state='ended', work={'path': str(self.place)})
+        self.sync()
+        for state in ('stopped', 'done'):
+            with self.subTest(state):
+                self.change(state=state)
+                self.sync()
+                self.assertNotIn('s1', self.live())
+                end = [fact for fact in self.facts() if fact.get('story') == 's1'][-1]
+                self.assertEqual((end['fact'], end['result']), ('end', state))
+                self.assertIsNone(busfacts._at_work({'flow': FLOW, 'story': 's1'}))
+                self.change(state='active')  # a resume: the task is live again
+                self.sync()
+                self.assertIn('s1', self.live())
+
+    def test_a_task_and_a_story_with_one_file_get_one_overlap_message_each(self):
+        self.task(work={'path': str(self.place)})
+        self.sync()
+        self.assertEqual(sorted(self.overlaps()), [f'{FLOW}/1', f'{FLOW}/s1'])
+        self.stages('1', 'run')
+        self.sync()
+        self.assertEqual(len(self.overlaps()), 2)
+
+    def test_a_task_with_no_worktree_has_no_file(self):
+        self.task('s1', work={'kind': 'dir', 'path': str(self.place), 'repo': None, 'branch': None,
+                              'base_sha': None})
+        self.task('s2', work={'kind': 'none', 'path': None, 'repo': None, 'branch': None,
+                              'base_sha': None})
+        self.sync()
+        for sid in ('s1', 's2'):
+            record = self.live()[sid]
+            self.assertEqual(
+                (record['files'], record['branch'], record['commit'], record['channel']),
+                ({}, None, None, CHANNEL), sid)
+        self.assertEqual(self.overlaps(), [])
+
+    def test_a_task_of_another_repository_has_its_own_channel(self):
+        other = self.tmp / 'lib'
+        other.mkdir()
+        self.task(work={'path': str(self.place), 'repo': str(other)})
+        with mock.patch.object(common, 'git_common_dir', return_value=other / '.git'):
+            self.sync()
+        self.assertEqual((self.live()['s1']['channel'], self.live()['1']['channel']),
+                         (str(other / '.git'), CHANNEL))
+        self.assertEqual(self.overlaps(), [])
+        # a repository that is gone keeps the channel of the record
+        self.task(state='done')
+        with mock.patch.object(common, 'git_common_dir', return_value=None):
+            self.assertEqual(busfacts.side_place(FLOW, 's1'), (str(other), str(other / '.git')))
+            self.sync()
+        self.assertEqual(self.facts()[-1]['channel'], str(other / '.git'))
+
+    def test_a_task_of_a_gone_repository_never_gets_the_channel_of_the_flow(self):
+        self.flow()
+        lib = str(self.tmp / 'lib')
+        self.task(state='done', work={'repo': lib, 'channel': f'{lib}/.git'})
+        self.task('s2', state='done', work={'repo': lib})  # a record with no channel
+        info = flows.load_flow(FLOW)
+        with mock.patch.object(common, 'git_common_dir', return_value=None):
+            found = [busfacts.target_channel(info, part) for part in ('s1', 's2', '1')]
+        self.assertEqual(found, [f'{lib}/.git', '', CHANNEL])
+
+    def test_the_config_copy_and_the_plans_folder_of_another_repository(self):
+        lib, places = self.tmp / 'lib', (self.tmp / 'lib-s1', self.tmp / 'lib-s2')
+        for folder in (lib, self.repo, *places):
+            (folder / '.ralphex').mkdir(parents=True)
+        for folder in (lib, *places):
+            (folder / '.ralphex/config').write_text('plans_dir = their/plans\n', encoding='utf-8')
+        (self.repo / '.ralphex/config').write_text('# the flow repository\n', encoding='utf-8')
+        # a commit has the copy of the config, as in a worktree that a run made
+        self.files['diff'] = 'their/plans/p.md\0.ralphex/config\0'
+        for sid, place in zip(('s1', 's2'), places):
+            self.task(sid, work={'path': str(place), 'repo': str(lib)})
+        with mock.patch.object(common, 'git_common_dir', return_value=lib / '.git'):
+            self.sync()
+        for sid in ('s1', 's2'):  # the copy of the config of its own repository is no work
+            self.assertEqual(list(self.live()[sid]['files']), ['their/plans/p.md'], sid)
+        self.assertEqual(self.overlaps(), [])  # a plan file of that repository
+
+    def test_the_work_of_a_task_is_its_folder_its_base_and_its_repository(self):
+        lib = self.tmp / 'lib'
+        lib.mkdir()
+        self.files['rev-parse'] = SHA
+        self.task(work={'path': str(self.place), 'repo': str(lib), 'base_sha': 'b' * 40})
+        with mock.patch.object(common, 'git_common_dir', return_value=lib / '.git'), \
+                mock.patch.object(busgit, 'own_files', return_value=['done.py']) as own:
+            self.sync()
+            self.task(state='done')
+            self.sync()
+        self.assertIn(mock.call(str(self.place), 'merge-base', 'HEAD', 'b' * 40),
+                      self.git.call_args_list)
+        own.assert_called_with(str(lib), ['b' * 40], SHA)
+        end = self.facts()[-1]
+        self.assertEqual((end['branch'], end['commit'], end['request']), ('side/s1', SHA, None))
+        self.assertEqual(end['files'], ['done.py', 'docs/plans/p.md', 'a.py'])
+
+    def test_the_baseline_of_a_simple_flow_does_not_apply(self):
+        before = worktree.file_state(self.repo / 'a.py')
+        self.simple(baseline={'a.py': before}, base_branch='main')
+        self.task()
+        self.sync()
+        self.assertIn('a.py', self.live()['s1']['files'])
+        self.assertNotIn('a.py', self.live()['simple']['files'])
+
+    def test_the_configs_of_a_side_worktree_and_of_its_repository(self):
+        lib, place = self.tmp / 'lib', self.tmp / 'lib-side-s1'
+        self.task(work={'path': str(place), 'repo': str(lib)})
+        paths = busfacts.config_files(FLOW, flows.load_flow(FLOW))
+        for folder in (lib, place):
+            self.assertIn(folder / '.ralphex/config', paths)
+
+
 class Faults(Records):
     def killed(self, nth):
         """A sync that is killed after its nth post, also after one that the log refused."""
@@ -732,6 +897,18 @@ class Faults(Records):
             self.assertEqual((self.new_keys(), self.live()), ([], {}))
         self.assertEqual(self.new_keys(), ['1/1/start'])
 
+    def test_a_side_task_that_ends_while_the_post_of_its_start_waits_gets_both_facts(self):
+        self.flow()
+        self.task(ran=START_T)
+        with mock.patch.object(busstore, 'post', side_effect=OSError('no space')):
+            self.sync()
+        self.task(state='done')
+        self.task('s2', state='done')  # a record of an older CLI has no `ran`: it is no news
+        self.assertEqual(self.new_keys(), [])
+        self.t += 60
+        self.assertEqual(self.new_keys(), ['s1/1/start', 's1/1/end'])
+        self.assertEqual((self.new_keys(), self.live()), ([], {}))
+
     def test_an_unknown_flow_makes_no_folder(self):
         self.assertEqual((self.sync(), self.state.exists()), ('', False))
         busfacts.refresh(FLOW, '1')
@@ -800,7 +977,7 @@ class Work(Case):
         self.commit('other.py')
         git(self.repo, 'switch', '-q', 'story-1')
         git(self.repo, 'merge', '-q', '--no-commit', '--no-ff', 'main')
-        self.assertIsNone(busfacts._changed(self.repo, ['main']))  # a failed read: `LostReads`
+        self.assertIsNone(busgit.changed(self.repo, ['main']))  # a failed read: `LostReads`
         git(self.repo, 'commit', '-q', '--no-edit')
         self.commit('naïve.py')
         head = git(self.repo, 'rev-parse', 'HEAD')
@@ -856,13 +1033,13 @@ class Work(Case):
         # an open merge in a linked worktree: Git says where its mark is
         mark = places['1'] / git(places['1'], 'rev-parse', '--git-path', 'MERGE_HEAD')
         mark.write_text(f'{self.base}\n', encoding='utf-8')
-        self.assertEqual([busfacts._in_merge(places[sid]) for sid in '12'], [True, False])
+        self.assertEqual([busgit._in_merge(places[sid]) for sid in '12'], [True, False])
 
     def test_an_end_fact_holds_500_names_and_the_count_of_the_rest(self):
         names = [f'f{i:03}.py' for i in range(503)]
-        with mock.patch.object(busfacts, '_own_files', return_value=names):
+        with mock.patch.object(busgit, 'own_files', return_value=names):
             fields = busfacts._end_fields(
-                {'kind': 'complex', 'repo': None}, {'commit': SHA, 'since': [self.base]},
+                {'kind': 'complex'}, {'repo': None, 'commit': SHA, 'since': [self.base]},
                 {'files': {}, 'commit': None}, {})
         self.assertEqual((len(fields['files']), fields['more']), (500, 3))
 
@@ -922,8 +1099,8 @@ class Work(Case):
         for bases, files in ((['main', self.base], ['page.py']),
                              (['gone', self.base], ['page.py', 'pulled.py'])):
             with self.subTest(bases):
-                self.assertEqual(sorted(busfacts._changed(self.repo, bases)), files)
-                self.assertEqual(sorted(busfacts._own_files(self.repo, bases, 'work')), files)
+                self.assertEqual(sorted(busgit.changed(self.repo, bases)), files)
+                self.assertEqual(sorted(busgit.own_files(self.repo, bases, 'work')), files)
 
     def test_the_read_leaves_the_index_to_the_agent(self):
         folder = self.tmp / 'linked'
@@ -934,7 +1111,7 @@ class Work(Case):
         os.utime(folder / 'base.py', (1, 1))  # a new time, the same text: Git would note it
         index = self.repo / '.git' / 'worktrees' / 'linked' / 'index'
         before = index.read_bytes(), index.stat().st_mtime_ns
-        self.assertEqual(busfacts._changed(folder, []), ['staged.py'])
+        self.assertEqual(busgit.changed(folder, []), ['staged.py'])
         self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
 
     def test_a_push_only_run_has_no_request(self):
@@ -964,7 +1141,7 @@ class Work(Case):
         self.assertEqual(self.new_keys(), [])
         self.assertEqual((self.live()['simple']['branch'], list(self.files('simple'))),
                          ('work', ['new.py']))
-        with mock.patch.object(busfacts, '_git') as asked:  # nothing changed: no Git read
+        with mock.patch.object(busgit, 'read') as asked:  # nothing changed: no Git read
             self.sync()
         asked.assert_not_called()
 

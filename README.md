@@ -8,12 +8,12 @@ Autopilot has two parts. They have separate versions and separate releases.
 | Part | What it is | Version | Release |
 |---|---|---|---|
 | CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.5.0 | Tag `v1.5.0`. Install it with Homebrew or an install script. |
-| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.29.0 | No tag. A merged version bump is a release. |
+| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.30.0 | No tag. A merged version bump is a release. |
 
 ```
  your task
      │
-     ├─ chat path ──► plugin 2.29.0 (skills) ──calls─┐
+     ├─ chat path ──► plugin 2.30.0 (skills) ──calls─┐
      │                                               ▼
      └─ terminal path ───────────────────────► CLI 1.5.0 (autopilot)
                                                      │  the conductor runs each step
@@ -27,7 +27,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.29.0 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.30.0 |
 
 ### [autopilot](./plugin/)
 
@@ -129,7 +129,7 @@ All flows of your computer, in all repositories, have one message log: the messa
 | `autopilot bus --kind overlap` | Prints the messages about two stories that change the same file. |
 | `autopilot bus say "<text>"` | Posts your message to the channel of this repository. Add `--to <flow>/<story>` for one address. It works only when you type it in a terminal. |
 
-The log is also the team chat of the agents. An agent that designs, plans, implements or reviews can see the live stories, read and search the messages, and write to the other agents. Each agent posts with the address of its story, and no agent can post as you: `autopilot bus say` refuses in a run and in each command with no terminal, also in the chat.
+The log is also the team chat of the agents. An agent that designs, plans, implements or reviews can see the live stories, read and search the messages, and write to the other agents. The decision models and the side tasks use the same chat, and `who` also shows each live side task. Each agent posts with the address of its story or side task, and no agent can post as you: `autopilot bus say` refuses in a run and in each command with no terminal, also in the chat.
 
 ```
 agent of a story ─► autopilot-bus say ─► the driver adds the author and checks the text ─┐
@@ -138,7 +138,7 @@ you, in a terminal ─► autopilot bus say ────────────
 ```
 **Note:** three writers use one log. An agent never waits for a reply, and a run goes on when the chat does not work.
 
-When two live stories of one repository change the same file, the driver posts one message to each of them. So you see the overlap before the merge. No story waits or stops because of it.
+When two live stories of one repository change the same file, the driver posts one message to each of them. A side task with a worktree counts as a story here. So you see the overlap before the merge. No story waits or stops because of it.
 
 You can start two flows in one checkout. With CLI 1.5.0 or newer, when a flow moves its files into a new worktree, it leaves the plan, the epic and the backlog items of the other open flow in the checkout. A file that no flow recorded goes with the flow that moves first ([the rules](./plugin/skills/autopilot/references/driver.md#the-files-of-another-flow)).
 
