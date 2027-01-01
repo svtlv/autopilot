@@ -116,15 +116,15 @@ doctor ◄─ state.json ◄─ supervisor ◄─ outbox/hook-claude or hook-cod
 
 **Test rule:** a test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] set `state['hook_marks']` to an empty list when `open_bus` makes the outbox. Keep a list that is there
-- [ ] in each `bus_pass`, also the last one, look for `hook-claude` and `hook-codex` with `Outbox.has`. Add a new mark to `hook_marks` and save the state
-- [ ] do not read the content of a mark: the outbox is untrusted
-- [ ] update the diagram and the note of the module text
-- [ ] write the integration test. It runs the real `bus.sh` two times on one message, with the environment of `runner_env` and of `decide_env`. It gets the text one time
-- [ ] apply the `BASH` guard of `tests/test_plugin_calls_cli.py` to this test
-- [ ] in the same test, check that `hook_marks` holds the host, and that a hidden shown message does not come again in `new`
-- [ ] add the file to `INTEGRATION` of `run_tests.py` with its reason
-- [ ] run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot_bus_hook tests.test_autopilot_bus_agents tests.test_autopilot_bus_scenario` - they must pass before task 3
+- [x] set `state['hook_marks']` to an empty list when `open_bus` makes the outbox. Keep a list that is there
+- [x] in each `bus_pass`, also the last one, look for `hook-claude` and `hook-codex` with `Outbox.has`. Add a new mark to `hook_marks` and save the state
+- [x] do not read the content of a mark: the outbox is untrusted
+- [x] update the diagram and the note of the module text
+- [x] write the integration test. It runs the real `bus.sh` two times on one message, with the environment of `runner_env` and of `decide_env`. It gets the text one time
+- [x] apply the `BASH` guard of `tests/test_plugin_calls_cli.py` to this test
+- [x] in the same test, check that `hook_marks` holds the host, and that a hidden shown message does not come again in `new`
+- [x] add the file to `INTEGRATION` of `run_tests.py` with its reason
+- [x] run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot_bus_hook tests.test_autopilot_bus_agents tests.test_autopilot_bus_scenario` - they must pass before task 3
 
 ### Task 3: Report the hook in doctor
 
