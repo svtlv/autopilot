@@ -5,22 +5,37 @@
                                                ▼  one after the other
              busstore.post ──► crash point `bus.posted` ──► the mark in bus.json
              live record: written at a start and at each stage, removed at the end
+                                               │  then, with no lock of the flow
+                                               ▼
+             busoverlap.tell ◄── the live records of the other stories of the repository
 
 Note: the driver posts only the difference between the records of the flow and `bus.json`. The key of
-a fact comes from the records, so a kill between the post and the mark posts nothing again.
+a fact comes from the records, so a kill between the post and the mark posts nothing again. A story
+whose files were read then learns which live story changes the same file.
 
 Rules:
 - The conductor calls `sync` after each pass, and `cli.main` calls `after` at the end of each command.
-- The bus is help only: `sync` raises nothing and prints nothing on stdout. A new problem gives one
-  line on stderr. The next try comes RETRY_S later.
+- The supervisor calls `refresh` while a session of the story works (`check_overlap`): the files change
+  between two stages too. `refresh` is a `sync`, then a new read of the files of this one story.
+- The bus is help only: `sync` and `refresh` raise nothing and print nothing on stdout. A new problem
+  gives one line on stderr. The next try comes RETRY_S later.
 - A cycle is the work of a story from its start to its end. A story that starts again gets a new one.
   A story that merges after its end (`blocked`, then the last look) gets a second end in its cycle.
 - A stage that the story had for a short time only is in the `trail` of conductor.json. The stage
   `ended` is no stage fact: the end fact says it.
 - A story that never started gets no fact, and so does one that ended before its record had a trail
   (an older CLI): it is no news.
-- Git is read only when a fact is due, or when the story got another work place. A read that fails
-  keeps the values of the live record.
+- `sync` reads Git only when a fact is due, or when the story got another work place. `refresh` reads it
+  at each call for a live story. A read that fails keeps the values of the live record. No read takes
+  the index lock of the folder (`_diff`): an agent works there.
+- Each write of a live record holds LOCK. With it, the writer reads the records and `bus.json` again: so
+  no late write brings back the record of a story that ended.
+- After a good read of the files of a live story, the driver compares them with the other live records
+  of the channel (`_compare`). It skips a story that ended or stopped, as the records of its flow say,
+  and one that works in the same folder: Git cannot tell which of the two wrote a file. A plan file
+  does not count. A kill before the compare loses it: the next read of the files compares again.
+- The driver copies the repository configs into each worktree. Such a copy is no work of the story:
+  one with no commit (`_changed`), or one that equals the file of the checkout (`_live_record`).
 
 `bus.json` of the flow folder (in the state mirror) holds {stories: {story id: mark}, fault}:
 
@@ -28,17 +43,21 @@ Rules:
     seen    how many trail entries are posted      place   where the story worked (`Story.place`)
     stage   the last posted stage                  fault   {t, text}: the last problem of the bus
 
-Layer: it imports `busstore`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`, `gate`,
-`guard`, `place`, `simplestory` and `worktree`. `busagent`, `buscli`, `busview`, `cli` and
-`conductor` import it.
+Layer: it imports `busoverlap`, `busstore`, `common`, `conductrec`, `epicstory`, `flowdone`,
+`flows`, `gate`, `gitpath`, `guard`, `layout`, `place`, `simplestory` and `worktree`. `busagent`,
+`buscli`, `busview`, `cli`, `conductor` and `supervisor/progress.py` import it.
 """
 import contextlib
+import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 from typing import NamedTuple, Optional
 
-from . import (busstore, common, conductrec, epicstory, flowdone, flows, gate, guard, place,
-               simplestory, worktree)
+from . import (
+    busoverlap, busstore, common, conductrec, epicstory, flowdone, flows, gate, gitpath, guard,
+    layout, place, simplestory, worktree)
 
 MARKS = 'bus.json'
 LOCK = 'bus.lock'  # in the flow folder: one process at a time posts the facts of a flow
@@ -49,7 +68,6 @@ MERGED, FAILED, BLOCKED, STOPPED = 'merged', 'failed', 'blocked', 'stopped'
 ENDED = 'ended'  # the stage of a story that ended, and the result when no record says more
 MERGE = 'merge'  # the stage of the last look at a blocked story: it is no new start
 WAITING = ('queued', 'merging')  # an ended story in one of these step states did not start again
-MAX_FILES = 500  # the file names of an end fact
 TITLE_CHARS = 200
 TEXTS = {START: 'the story starts in the stage {}', STAGE: 'the story goes to the stage {}',
          END: 'the story ended: {}'}
@@ -173,9 +191,10 @@ def owed(mark, story):
 
 # what Git says -----------------------------------------------------------------------------------
 
-def _git(folder, *argv):
+def _git(folder, *argv, env=None):
     """The output of a Git read in folder, or None."""
-    code, out = common.run_quiet(['git', *argv], cwd=str(folder), timeout=GIT_S, stderr=False)
+    code, out = common.run_quiet(['git', *argv], cwd=str(folder), timeout=GIT_S, stderr=False,
+                                 env=env)
     return out if code == 0 else None
 
 
@@ -192,15 +211,47 @@ def _known(folder, names):
         if _git(folder, 'rev-parse', '--verify', '-q', f'{name}^{{commit}}')]
 
 
+def _git_dir(folder):
+    """The Git folder of the checkout folder, which the file `.git` of a linked worktree names: this
+    read needs no process."""
+    git_dir = Path(folder) / '.git'
+    if git_dir.is_file():
+        git_dir = Path(folder, os.fsdecode(git_dir.read_bytes()).partition('gitdir:')[2].strip())
+    return git_dir
+
+
+def _in_merge(folder):
+    """True while a merge is open in the checkout folder."""
+    return (_git_dir(folder) / 'MERGE_HEAD').exists()
+
+
+def _diff(folder, since):
+    """The tracked files that differ from the commit since, as `git diff` prints them, or None.
+
+    `git diff` takes `index.lock` and writes the index again when a file has a new time only. An agent
+    works in this folder, and its `git add` or `git commit` would fail then. So Git reads a copy of the
+    index. With no refresh at all (`diff.autoRefreshIndex`), it would list each such file."""
+    with tempfile.TemporaryDirectory(prefix='ap-index-') as tmp:
+        index = Path(tmp) / 'index'
+        with contextlib.suppress(FileNotFoundError):  # no index: an empty one for Git too
+            # copy2 keeps the time: Git reads the text of each file that is as new as the index
+            shutil.copy2(_git_dir(folder) / 'index', index)
+        return _git(folder, 'diff', '--name-only', '--no-renames', '-z', since, '--',
+                    env={**os.environ, 'GIT_INDEX_FILE': str(index)})
+
+
 def _changed(folder, bases):
     """The files that differ from the newest commit that `HEAD` shares with one of bases, and the
-    untracked ones; None when Git cannot say it. With no such commit, only the files with no commit."""
+    untracked ones with no config; None when Git cannot say it. With no such commit, only the files
+    with no commit. With an open merge, Git cannot say it: the files that the merge brings are no work
+    of the story, and no commit has them in its history yet."""
     bases = _known(folder, bases)
     since = bases and _git(folder, 'merge-base', 'HEAD', *bases) or 'HEAD'
-    tracked = _git(folder, 'diff', '--name-only', '--no-renames', '-z', since, '--')
+    tracked = _diff(folder, since)
     new = _git(folder, 'ls-files', '--others', '--exclude-standard', '-z')
-    return None if tracked is None or new is None \
-        else list(dict.fromkeys([*_names(tracked), *_names(new)]))
+    return None if tracked is None or new is None or _in_merge(folder) \
+        else list(dict.fromkeys([*_names(tracked),
+                                 *(name for name in _names(new) if not place.is_config(name))]))
 
 
 def _own_files(repo, bases, head):
@@ -284,8 +335,8 @@ def ending(flow, sid):
 
 
 def _live_record(info, story, work, old, started):
-    """The new live record of the story. old: the one before, or {}. started: the time of a start
-    that is due now, or None."""
+    """(the new live record of the story, True when Git gave its files). old: the record before, or
+    {}. started: the time of a start that is due now, or None."""
     t, folder = common.now(), work['folder']
     there = bool(folder) and Path(folder).is_dir()
     names = _changed(folder, work['bases']) if there else None
@@ -295,7 +346,13 @@ def _live_record(info, story, work, old, started):
             before = info.get('baseline') or {}
             names = [name for name in names if name not in before
                      or worktree.file_state(Path(folder) / name) != before[name]]
-        seen = {name: seen.get(name, t) for name in names}
+        elif info.get('repo'):  # a config copy that an agent or the driver committed
+            names = [name for name in names if not place.is_config(name)
+                     or worktree.file_state(Path(folder) / name)
+                     != worktree.file_state(Path(info['repo']) / name)]
+        # the old record has the names as the bus stores them: `[hidden]` for one with a secret
+        stored = busstore.safe_names(names, info.get('repo'), config_files(info['flow'], info))
+        seen = {name: seen.get(old_name, t) for name, old_name in zip(names, stored)}
     head = _git(folder, 'rev-parse', '--verify', '-q', 'HEAD') if there else None
     here = _git(folder, 'symbolic-ref', '--short', '-q', 'HEAD') \
         if there and not work['branch'] else None
@@ -303,7 +360,7 @@ def _live_record(info, story, work, old, started):
             'stage': story.stage, 'branch': work['branch'] or here or old.get('branch'),
             'request': work['request'] or old.get('request'),
             'commit': head or old.get('commit') or work['commit'],
-            'started': started or old.get('started') or t, 't': t, 'files': seen}
+            'started': started or old.get('started') or t, 't': t, 'files': seen}, names is not None
 
 
 def _end_fields(info, work, record, old):
@@ -315,7 +372,8 @@ def _end_fields(info, work, record, old):
     commit = commit or record['commit']
     names = list(dict.fromkeys([*_own_files(info.get('repo'), work['since'], commit),
                                 *record['files'], *(old.get('files') or ())]))
-    return {'commit': commit, 'files': names[:MAX_FILES], 'more': len(names[MAX_FILES:])}
+    return {'commit': commit, 'files': names[:busstore.MAX_FILES],
+            'more': len(names[busstore.MAX_FILES:])}
 
 
 # the posts ---------------------------------------------------------------------------------------
@@ -338,31 +396,55 @@ def _read(flow):
     return info, record, marks
 
 
+def _is_live(story, mark):
+    """True for a story that did not end, and whose start is in the log. mark: its mark or {}."""
+    return story.result is None and bool(mark.get('cycle')) and not mark.get('end')
+
+
 def _due(info, record, marks):
     """[(story, its facts)] of each story with a fact to post or with another work place."""
     out = []
     for story in stories(info, record):
         mark = marks['stories'].get(story.id) or {}
         facts = owed(mark, story)
-        live = story.result is None and mark.get('cycle') and not mark.get('end')
-        moved = live and mark.get('place') != story.place
+        moved = _is_live(story, mark) and mark.get('place') != story.place
         if facts or moved:
             out.append((story, facts))
     return out
 
 
-def _post(info, record, marks, story, facts):
-    """Post the facts of one story. Each mark comes after its post, and the end removes the live
-    record before its mark: a kill repeats the step, and the key posts nothing again."""
-    flow, repo, title = info['flow'], info.get('repo'), _title(info, story)
+def _settled(flow, sid):
+    """(flow.json, conductor.json, the `Story` sid) of a live story with nothing to post, else None. A
+    story with a fact to post gets its new read from `sync`."""
+    info, record, marks = _read(flow)
+    if info is None or _waits(marks) or sid in [story.id for story, _ in _due(info, record, marks)]:
+        return None
+    return next(((info, record, story) for story in stories(info, record)
+                 if story.id == sid and _is_live(story, marks['stories'].get(sid) or {})), None)
+
+
+def _look(info, record, story, started=None):
+    """Read the files of the story, and write its live record when it is live. The caller holds LOCK.
+    (`_work`, the live record before or {}, the new one, `config_files`, True when Git gave the
+    files)."""
+    flow = info['flow']
     old = next((live for live in busstore.live()
                 if (live['flow'], live['story']) == (flow, story.id)), {})
     work = _work(info, record, story)
-    live = _live_record(info, story, work, old,
-                        common.now() if any(fact.fact == START for fact in facts) else None)
+    live, read = _live_record(info, story, work, old, started)
     configs = config_files(flow, info)
     if story.result is None:
-        busstore.write_live(live, repo, configs)
+        busstore.write_live(live, info.get('repo'), configs)
+    return work, old, live, configs, read
+
+
+def _post(info, record, marks, story, facts):
+    """Post the facts of one story. Each mark comes after its post, and the end removes the live
+    record before its mark: a kill repeats the step, and the key posts nothing again. True when the
+    live record of a live story has the files of now."""
+    flow, repo, title = info['flow'], info.get('repo'), _title(info, story)
+    starts = any(fact.fact == START for fact in facts)
+    work, old, live, configs, read = _look(info, record, story, common.now() if starts else None)
     for fact in facts:
         text = TEXTS[fact.fact].format(fact.value)
         ends = fact.fact == END
@@ -380,6 +462,7 @@ def _post(info, record, marks, story, facts):
         _save(flow, marks, story.id, dict(fact.mark, place=story.place))
     if not facts:
         _save(flow, marks, story.id, dict(marks['stories'][story.id], place=story.place))
+    return read and story.result is None
 
 
 def _save(flow, marks, sid, mark):
@@ -394,6 +477,30 @@ def _waits(marks):
     return isinstance(fault, dict) and 0 <= common.now() - (fault.get('t') or 0) < RETRY_S
 
 
+@contextlib.contextmanager
+def _lock(flow):
+    """The lock of the facts of the flow for the with block. It gives False, with no lock, when another
+    process holds it for a long time: that process posts them."""
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(common.file_lock(common.flow_dir(flow) / LOCK,
+                                                 wait=busstore.LOCK_WAIT_S))
+            held = True
+        except common.LockTimeout:
+            held = False
+        yield held
+
+
+@contextlib.contextmanager
+def _guarded(flow):
+    """The with block raises nothing: a problem of the bus goes to `_fault`."""
+    try:
+        yield
+    except (Exception, SystemExit) as exc:
+        with contextlib.suppress(Exception, SystemExit):
+            _fault(flow, exc)
+
+
 def _fault(flow, exc):
     """Keep the problem in bus.json, for the next process too, and say a new one on stderr."""
     text = common.one_line(f'{type(exc).__name__}: {exc}')[:300]
@@ -406,24 +513,75 @@ def _fault(flow, exc):
               f'{text}', file=sys.stderr)
 
 
+# the compare -------------------------------------------------------------------------------------
+
+def _side(live, plans):
+    """The story of a live record for `busoverlap.tell`. plans: the plans folder."""
+    files = live.get('files')
+    return {'address': f"{live['flow']}/{live['story']}", 'started': live.get('started') or 0,
+            'files': busoverlap.counted(files if isinstance(files, dict) else {}, plans)}
+
+
+def _at_work(live):
+    """(flow.json, the folder of the story) of a live record; (None, None) when the records of its
+    flow say that the story ended, or when they do not have it."""
+    info, record, story = find(live['flow'], live['story'])
+    if story is None or story.result:
+        return None, None
+    return info, _work(info, record, story)['folder']
+
+
+def _compare(flow, sids):
+    """Tell each story of sids, and each other live story of its repository, that they change the same
+    file. It reads the live records again: with no lock, another process can change them."""
+    board = [live for live in busstore.live() if live.get('channel')]
+    for mine in board:
+        if mine['flow'] != flow or mine['story'] not in sids:
+            continue
+        info, folder = _at_work(mine)
+        if info is None:
+            continue
+        plans = layout.plans_dir(info['repo'])[0]
+        side = _side(mine, plans)
+        for live in board:
+            other = _side(live, plans)
+            if live is mine or live['channel'] != mine['channel'] \
+                    or not side['files'].keys() & other['files'].keys():
+                continue
+            found, place_of_other = _at_work(live)
+            if found and not gitpath.same(folder, place_of_other):
+                busoverlap.tell(side, other, mine['channel'], info['repo'])
+
+
 def sync(flow):
-    """Post each fact of the flow that the log does not have. It never raises."""
-    try:
+    """Post each fact of the flow that the log does not have, then compare the files that it read. It
+    never raises."""
+    with _guarded(flow):
         info, record, marks = _read(flow)
         if info is None or _waits(marks) or not _due(info, record, marks):
             return
-        with contextlib.ExitStack() as stack:
-            try:
-                stack.enter_context(common.file_lock(common.flow_dir(flow) / LOCK,
-                                                     wait=busstore.LOCK_WAIT_S))
-            except common.LockTimeout:  # another process posts them
+        with _lock(flow) as held:
+            if not held:
                 return
             info, record, marks = _read(flow)
-            for story, facts in _due(info, record, marks):
-                _post(info, record, marks, story, facts)
-    except (Exception, SystemExit) as exc:
-        with contextlib.suppress(Exception, SystemExit):
-            _fault(flow, exc)
+            read = [story.id for story, facts in _due(info, record, marks)
+                    if _post(info, record, marks, story, facts)]
+        if read:
+            _compare(flow, read)  # the flow lock is free: another flow can hold the lock of the marks
+
+
+def refresh(flow, sid):
+    """`sync`, then read the files of the live story sid again, write its live record and compare them.
+    Nothing for a story that is not live. It never raises."""
+    sync(flow)
+    with _guarded(flow):
+        if not _settled(flow, sid):  # with no lock first: the lock makes a missing folder of the flow
+            return
+        with _lock(flow) as held:
+            found = held and _settled(flow, sid)
+            read = found and _look(*found)[-1]
+        if read:
+            _compare(flow, [sid])
 
 
 def after(args):

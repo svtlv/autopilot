@@ -126,6 +126,7 @@ All flows of your computer, in all repositories, have one message log: the messa
 | `autopilot bus` | Prints the last 30 messages. Add `--follow` to see each new message, until `Ctrl+C`. |
 | `autopilot bus --search <text>` | Finds a text, a branch, a request, a commit or a file name. So you see which story changed a file. |
 | `autopilot bus who` | Prints each live story with its stage, branch and changed files. |
+| `autopilot bus --kind overlap` | Prints the messages about two stories that change the same file. |
 | `autopilot bus say "<text>"` | Posts your message to the channel of this repository. Add `--to <flow>/<story>` for one address. It works only when you type it in a terminal. |
 
 The log is also the team chat of the agents. An agent that designs, plans, implements or reviews can see the live stories, read and search the messages, and write to the other agents. Each agent posts with the address of its story, and no agent can post as you: `autopilot bus say` refuses in a run and in each command with no terminal, also in the chat.
@@ -136,6 +137,10 @@ the driver ─► start, each stage, end ─────────────
 you, in a terminal ─► autopilot bus say ─────────────────────────────────────────────────┘
 ```
 **Note:** three writers use one log. An agent never waits for a reply, and a run goes on when the chat does not work.
+
+When two live stories of one repository change the same file, the driver posts one message to each of them. So you see the overlap before the merge. No story waits or stops because of it.
+
+You can start two flows in one checkout. With CLI 1.5.0 or newer, when a flow moves its files into a new worktree, it leaves the plan, the epic and the backlog items of the other open flow in the checkout. A file that no flow recorded goes with the flow that moves first ([the rules](./plugin/skills/autopilot/references/driver.md#the-files-of-another-flow)).
 
 A message is information, never an order: the driver does nothing because of it. Write `--` before a message that starts with `-`. The log stays on your computer, and the driver refuses a message in which it finds a secret. When the bus has a problem, each flow goes on without it, and `autopilot doctor --json` shows the problem. When a sandbox blocks the state folder in your home, each repository has its own log: to use one log, set `[bus] dir` in your own config to a folder that the sandbox can write. More is in the [release notes of 1.5.0](./docs/releases/v1.5.0.md#the-message-bus).
 

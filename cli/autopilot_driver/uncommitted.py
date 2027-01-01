@@ -5,7 +5,7 @@ import shlex
 from pathlib import Path
 
 from . import common
-from .place import REPO_CONFIGS, plan_branch
+from .place import is_config, plan_branch
 from .plancheck import plan_boxes
 from .worktree import flow_baseline, git_ignores, runner_dirs, without_runner
 
@@ -224,8 +224,7 @@ def foreign_files(meta, plan, found):
     before the flow started, or they are untracked configs that autopilot copied. The plan
     holds the ticks, so it is never one of them."""
     before = flow_baseline(meta.get('flow')) or meta.get('baseline') or {}
-    configs = {f for f in found['untracked']
-               if f in REPO_CONFIGS or f.startswith('.ralphex/scripts/')}
+    configs = {f for f in found['untracked'] if is_config(f)}
     own = os.path.relpath(Path(plan).resolve(), Path(found['dir']).resolve())
     return [f for f in found['files']
             if f != Path(own).as_posix() and (f in before or f in configs)]

@@ -1,5 +1,6 @@
 """The facts of the driver on the message bus: the start, the stages and the end of each story, the
-live record, and the flows that a command posts for.
+live record, the compare of the changed files (also while a session works), and the flows that a command
+posts for.
 
 Each test has its own state folder. `Records` reads no Git; the classes with a real repository have
 few tests, because each Git command is a process.
@@ -23,10 +24,13 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    busfacts, busstore, cli, common, conductor, conductrec, epicstory, flowdone, flowreopen, flows,
-    worktree)
+    busfacts, busoverlap, busstore, cli, common, conductor, conductrec, epicstory, flowdone,
+    flowreopen, flows, supervisor, worktree)
+from autopilot_driver.supervisor import core, decision, progress  # noqa: E402
+from test_autopilot_guard import own_sleep  # noqa: E402
 
 FLOW = 'flow-bus'
+OTHER = 'flow-other'
 CHANNEL = str(Path('/r/.git'))  # the driver stores str(Path), so `\\` on Windows
 PR = 'https://github.com/o/r/pull/1'
 SHA = 'a' * 40
@@ -110,6 +114,10 @@ class Case(unittest.TestCase):
 
     def live(self):
         return {record['story']: record for record in busstore.live()}
+
+    def overlaps(self):
+        """The address of each overlap message in the log."""
+        return [message['to'] for message in self.facts() if message['kind'] == busstore.OVERLAP]
 
 
 class Records(Case):
@@ -322,7 +330,7 @@ class LostReads(Records):
         super().setUp()
         self.answers = {'diff': 'done.py\0', 'ls-files': 'new.py\0', 'rev-parse': SHA,
                         'symbolic-ref': 'story-1'}
-        self.git.side_effect = lambda _folder, name, *_: self.answers.get(name)
+        self.git.side_effect = lambda _folder, name, *_, **_env: self.answers.get(name)
         self.flow(steps={'1': {'state': 'running', 'worktree': str(self.repo), 'base': 'main'}})
         self.stages('1', 'plan')
         self.sync()
@@ -355,6 +363,243 @@ class LostReads(Records):
     def test_the_end_fact_keeps_the_files_that_the_folder_shows_no_more(self):
         self.answers = {'diff': '', 'ls-files': ''}
         self.assert_end()
+
+
+class TwoStories(Records):
+    """The story 1 of this flow, and one of another flow. Git gives the names in `files`."""
+
+    def setUp(self):
+        super().setUp()
+        self.files = {'diff': 'docs/plans/p.md\0a.py\0', 'ls-files': ''}
+        self.git.side_effect = lambda _folder, name, *_, **_env: self.files.get(name)
+        self.flow(steps={'1': {'state': 'running', 'worktree': str(self.repo), 'base': 'main'}})
+        self.place = self.tmp / 'other'
+        self.place.mkdir()
+
+    def other(self, name='a.py', channel=CHANNEL, place=None, **fields):
+        """The records of the other flow, and the live record of its story 2 with one file."""
+        busstore.write_live({'flow': OTHER, 'story': '2', 'channel': channel, 'started': START_T - 9,
+                             'files': {name: START_T - 5}})
+        common.write_json(common.flow_dir(OTHER, create=True) / 'flow.json', {
+            'flow': OTHER, 'repo': str(self.repo), 'git_dir': channel, 'kind': 'complex',
+            'state': 'active', **fields,
+            'steps': {'2': {'state': 'running', 'worktree': str(place or self.place)}}})
+
+
+class Overlap(TwoStories):
+    """The compare after a read of the files at a stage change."""
+
+    def told(self):
+        """The addresses that get an overlap message at the next stage change."""
+        before, story = len(self.overlaps()), conductrec.story(conductrec.read(FLOW), '1')
+        self.stages('1', 'plan' if story['stage'] == 'run' else 'run')
+        self.assertEqual(self.sync(), '')
+        return self.overlaps()[before:]
+
+    def test_only_a_live_story_of_the_repository_in_another_folder_counts(self):
+        for other in ({'state': 'stopped'}, {'state': 'done'}, {'taken_over': 'flow-new'},
+                      {'channel': '/q/.git'}, {'place': self.repo}, {'name': 'docs/plans/p.md'}):
+            with self.subTest(other):
+                self.other(**other)
+                self.assertEqual(self.told(), [])
+        shutil.rmtree(common.flow_dir(OTHER))
+        self.assertEqual(self.told(), [])  # a record with no flow in this state folder
+        self.other()
+        self.assertEqual(self.told(), [f'{FLOW}/1', f'{OTHER}/2'])
+        message = self.facts()[-1]
+        self.assertEqual((message['author'], message['channel'], message['files']),
+                         ('driver', CHANNEL, ['a.py']))
+        self.assertIn(f'{OTHER}/2 was first', message['text'])
+        self.assertEqual(self.told(), [])
+
+    def test_the_plans_folder_of_the_runner_config_does_not_count(self):
+        (self.repo / '.ralphex').mkdir()
+        (self.repo / '.ralphex' / 'config').write_text('plans_dir = my/plans\n', encoding='utf-8')
+        self.files['diff'] = 'my/plans/p.md\0'
+        self.other(name='my/plans/p.md')
+        self.assertEqual(self.told(), [])
+
+    def test_the_config_copies_of_the_driver_are_no_work_of_a_story(self):
+        place, configs = self.tmp / 'story', ['.ralphex/config', '.ralphex/scripts/codex.sh']
+        for folder in (self.repo, place):
+            (folder / '.ralphex' / 'scripts').mkdir(parents=True)
+            for name in configs:
+                (folder / name).write_text('# text\n', encoding='utf-8')
+        self.step('1', worktree=str(place))
+        self.other(name=configs[0])
+        names = ''.join(f'{name}\0' for name in configs)
+        for files in ({'diff': '', 'ls-files': names},  # the copies of `design worktree`
+                      {'diff': names, 'ls-files': ''}):  # a commit has them: a SIMPLE run worktree
+            with self.subTest(files):
+                self.files = files
+                self.assertEqual((self.told(), self.live()['1']['files']), ([], {}))
+        (place / configs[0]).write_text('# a change of the story\n', encoding='utf-8')
+        self.assertEqual(self.told(), [f'{FLOW}/1', f'{OTHER}/2'])
+        self.assertEqual(list(self.live()['1']['files']), configs[:1])
+
+    def test_a_failed_git_read_compares_nothing(self):
+        self.assertEqual(self.told(), [])  # the live record has the file now
+        self.other()
+        good, self.files = self.files, {}
+        self.assertEqual(self.told(), [])
+        self.assertIn('a.py', self.live()['1']['files'])
+        self.files = good
+        self.assertEqual(self.told(), [f'{FLOW}/1', f'{OTHER}/2'])
+
+    def test_a_story_that_ends_compares_nothing(self):
+        self.assertEqual(self.told(), [])
+        self.other()
+        self.step('1', state='done')
+        self.assertEqual((self.told(), list(self.live())), ([], ['2']))
+
+    def test_a_fault_of_the_compare_raises_nothing_and_loses_no_fact(self):
+        self.other()
+        self.stages('1', 'plan')
+
+        def tell(*_):
+            with common.file_lock(common.flow_dir(FLOW) / busfacts.LOCK, wait=0):  # it is free
+                raise common.LockTimeout('busy')
+
+        with mock.patch.object(busoverlap, 'tell', tell):
+            self.assertIn('LockTimeout: busy', self.sync())
+        self.assertEqual((self.keys(), list(self.live())), (['1/1/start'], ['1', '2']))
+        self.t += 60
+        self.assertEqual(self.told(), [f'{FLOW}/1', f'{OTHER}/2'])
+
+
+class WorkingSession(TwoStories):
+    """The check of the supervisor while a session of the story 1 works."""
+
+    def setUp(self):
+        super().setUp()
+        self.files = {'diff': '', 'ls-files': ''}
+        for patcher in (mock.patch.object(progress, 'now', lambda: self.t),
+                        mock.patch.object(common, 'run_quiet', return_value=(1, ''))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.stages('1', 'run')
+        self.assertEqual(self.sync(), '')
+        self.other()
+
+    def session(self, **meta):
+        """The supervisor of a session of this flow. Its process ends at the second look."""
+        folder = self.state / 'sessions' / 'work-1'
+        common.make_dirs(folder / 'inbox')
+        common.write_json(folder / 'session.json', {
+            'kind': 'run', 'target': 'p.md', 'repo': str(self.repo), 'flow': FLOW, **meta})
+        sup = supervisor.Supervisor(folder)
+        self.addCleanup(sup.log.close)
+        looks = iter([None])
+        sup.proc = mock.Mock(pid=os.getpid(), returncode=0)
+        sup.proc.poll.side_effect = lambda: next(looks, 0)
+        return sup
+
+    def assert_told(self, addresses):
+        self.assertEqual(self.overlaps(), addresses)
+        self.assertEqual(self.keys()[0], '1/1/start')
+        self.assertEqual(len(self.facts()), 1 + len(addresses))  # no stage change
+
+    def test_a_file_that_appears_gives_the_message_with_no_stage_change(self):
+        sup = self.session(step='1')
+        sup.track_progress()
+        self.assert_told([])
+        self.files['diff'] = 'a.py\0'
+        self.t += progress.OVERLAP_S - 1
+        sup.track_progress()  # too early: no read
+        self.assertEqual(self.live()['1']['files'], {})
+        self.t += 1
+        sup.track_progress()
+        self.assertEqual(self.live()['1']['files'], {'a.py': self.t})
+        self.assert_told([f'{FLOW}/1', f'{OTHER}/2'])
+        self.t += progress.OVERLAP_S
+        sup.track_progress()
+        self.assertEqual(self.live()['1']['t'], self.t)
+        self.assertEqual(self.live()['1']['files'], {'a.py': self.t - progress.OVERLAP_S})
+        self.assert_told([f'{FLOW}/1', f'{OTHER}/2'])
+
+    def test_the_end_of_an_attempt_reads_the_last_files_one_time(self):
+        sup = self.session(step='1')
+        sup.check_overlap()
+        self.files['diff'] = 'a.py\0'
+        with mock.patch.object(sup, 'spawn'), own_sleep(core, lambda _seconds: None), \
+                mock.patch.object(busfacts, 'refresh', side_effect=busfacts.refresh) as refresh:
+            self.assertEqual(sup.attempt(), 0)
+        refresh.assert_called_once_with(FLOW, '1')
+        self.assert_told([f'{FLOW}/1', f'{OTHER}/2'])
+
+    def test_a_fix_model_of_an_epic_story(self):
+        sup = self.session(kind='decide', story='1', decision=f'{FLOW}.d1')  # no `step`
+        self.files['diff'] = 'a.py\0'
+
+        def sleep(_seconds):  # the model runs: the message is there, and the model goes on
+            self.assert_told([f'{FLOW}/1', f'{OTHER}/2'])
+            self.files['ls-files'] = 'last.py\0'
+        with mock.patch.object(sup, 'start_decision', return_value=True), own_sleep(decision, sleep):
+            sup.run()
+        self.assertEqual(sup.state['status'], 'done')
+        self.assertEqual(list(self.live()['1']['files']), ['a.py', 'last.py'])
+
+    def test_the_story_of_a_session(self):
+        sup = self.session()
+        epic, simple = {'kind': 'complex'}, {'kind': 'simple'}
+        for info, meta, story in (
+                (epic, {'kind': 'run', 'step': '1'}, '1'), (epic, {'kind': 'design'}, None),
+                (epic, {'kind': 'decide', 'story': '1'}, '1'), (epic, {'kind': 'decide'}, None),
+                (simple, {'kind': 'plan'}, 'simple'), (simple, {'kind': 'report'}, None),
+                (epic, {'kind': 'decide', 'story': '1', 'flow': None}, None)):
+            with self.subTest(info=info, meta=meta), mock.patch.object(busfacts, 'refresh') as refresh:
+                self.change(**info)
+                sup.meta = {'flow': FLOW, **meta}
+                sup.check_overlap(force=True)
+                self.assertEqual(refresh.call_args_list, [mock.call(FLOW, story)] if story else [])
+
+    def refresh(self, sid='1'):
+        """refresh of a story of this flow; what it said on stderr."""
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            busfacts.refresh(FLOW, sid)
+        return err.getvalue()
+
+    def test_a_story_that_is_not_live_gets_no_live_record(self):
+        self.files['diff'] = 'a.py\0'
+        self.step('3', state='queued')
+        for sid in ('3', epicstory.EPIC_ID, 'unknown'):
+            self.assertEqual(self.refresh(sid), '')
+        self.assertEqual(self.live()['1']['files'], {})  # only the files of its own story
+        self.step('1', state='failed')
+        self.assertEqual((self.refresh(), list(self.live())), ('', ['2']))
+        self.assertEqual((self.keys(), self.overlaps()), (['1/1/start', '1/1/end'], []))
+
+    def test_a_story_that_ends_before_the_write_stays_ended(self):
+        real = common.file_lock
+
+        def lock(path, **options):
+            """Another process ends the story just before `refresh` gets the lock of the facts."""
+            if Path(path).name == busfacts.LOCK:
+                with mock.patch.object(common, 'file_lock', real):
+                    self.step('1', state='failed')
+                    self.sync()
+            return real(path, **options)
+
+        with mock.patch.object(common, 'file_lock', lock):
+            self.assertEqual(self.refresh(), '')
+        self.assertEqual((self.keys(), list(self.live())), (['1/1/start', '1/1/end'], ['2']))
+
+    def test_a_fault_of_the_bus_raises_nothing_and_waits(self):
+        with mock.patch.object(busstore, 'write_live', side_effect=OSError('no space')) as write:
+            self.assertIn('no space', self.refresh())
+            self.assertEqual((self.refresh(), write.call_count), ('', 1))
+        self.t += 60
+        with mock.patch.object(busstore, 'LOCK_WAIT_S', 0.1), \
+                common.file_lock(common.flow_dir(FLOW) / busfacts.LOCK):
+            self.assertEqual((self.refresh(), self.live()['1']['t']), ('', START_T))
+        self.assertEqual((self.refresh(), self.live()['1']['t']), ('', self.t))
+
+    def test_a_hidden_file_keeps_its_first_time(self):
+        self.files['diff'] = 'api_key=sk-0123456789abcdef.txt\0'
+        for _ in range(2):
+            self.assertEqual(self.refresh(), '')
+            self.assertEqual(self.live()['1']['files'], {'[hidden]': START_T})
+            self.t += 60
 
 
 class SimpleFlow(Records):
@@ -489,6 +734,8 @@ class Faults(Records):
 
     def test_an_unknown_flow_makes_no_folder(self):
         self.assertEqual((self.sync(), self.state.exists()), ('', False))
+        busfacts.refresh(FLOW, '1')
+        self.assertFalse(self.state.exists())
 
 
 def git(folder, *argv):
@@ -498,13 +745,23 @@ def git(folder, *argv):
 
 
 class Work(Case):
-    """The files, the branch and the commit, from a real repository."""
+    """The files, the branch and the commit, from a real repository: each test gets a copy of one with
+    a first commit."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.first = Path(tempfile.mkdtemp(prefix='ap-facts-')).resolve()
+        cls.addClassCleanup(shutil.rmtree, cls.first, True)
+        git(cls.first, 'init', '-q', '-b', 'main')
+        (cls.first / 'base.py').write_text('text\n', encoding='utf-8')
+        git(cls.first, 'add', '--', 'base.py')
+        git(cls.first, 'commit', '-qm', 'work')
+        cls.base = git(cls.first, 'rev-parse', 'HEAD')
 
     def setUp(self):
         super().setUp()
-        git(self.repo, 'init', '-q', '-b', 'main')
-        self.commit('base.py')
-        self.base = git(self.repo, 'rev-parse', 'HEAD')
+        shutil.copytree(self.first, self.repo, dirs_exist_ok=True)
 
     def write(self, *names):
         for name in names:
@@ -538,11 +795,13 @@ class Work(Case):
         self.sync()
         self.assertEqual(self.files('1'), {'done.py': START_T, 'later.py': START_T + 100})
         self.assertEqual(self.live()['1']['started'], START_T)
-        # the base moved into the branch: its files are no work of the story
+        # the base moved into the branch: its files are no work of the story, also in an open merge
         git(self.repo, 'switch', '-q', 'main')
         self.commit('other.py')
         git(self.repo, 'switch', '-q', 'story-1')
-        git(self.repo, 'merge', '-q', '--no-edit', 'main')
+        git(self.repo, 'merge', '-q', '--no-commit', '--no-ff', 'main')
+        self.assertIsNone(busfacts._changed(self.repo, ['main']))  # a failed read: `LostReads`
+        git(self.repo, 'commit', '-q', '--no-edit')
         self.commit('naïve.py')
         head = git(self.repo, 'rev-parse', 'HEAD')
         # the merge into the base, then the clean-up: no worktree and no branch
@@ -570,6 +829,34 @@ class Work(Case):
             record = self.live()['1']
             self.assertEqual((record['stage'], record['branch'], sorted(record['files'])),
                              (stage, 'story-1', sorted(names)))
+
+    def test_two_stories_with_one_common_file_get_one_overlap_message_each(self):
+        places = {sid: self.tmp / f'story-{sid}' for sid in '12'}
+        for sid, place in places.items():
+            git(self.repo, 'worktree', 'add', '-q', '-b', f'story-{sid}', str(place))
+            (place / f'own-{sid}.py').write_text('text\n', encoding='utf-8')
+        self.flow(steps={sid: {'state': 'running', 'worktree': str(place), 'base': 'main',
+                               'branch': f'story-{sid}'} for sid, place in places.items()})
+
+        def told(sid, stage):
+            """The addresses that get a message after a change of the common file and a new stage."""
+            before = len(self.overlaps())
+            (places[sid] / 'base.py').write_text(f'{stage} {sid}\n', encoding='utf-8')
+            self.t += 1
+            self.stages(sid, stage)
+            self.assertEqual(self.sync(), '')
+            return self.overlaps()[before:]
+
+        self.assertEqual(told('1', 'plan'), [])
+        self.assertEqual(told('2', 'plan'), [f'{FLOW}/1', f'{FLOW}/2'])
+        self.assertEqual(told('1', 'run'), [])
+        message = next(m for m in self.facts() if m['kind'] == busstore.OVERLAP)
+        self.assertEqual(message['text'], f'{FLOW}/1 and {FLOW}/2 change the same file: base.py. '
+                                          f'{FLOW}/1 was first')
+        # an open merge in a linked worktree: Git says where its mark is
+        mark = places['1'] / git(places['1'], 'rev-parse', '--git-path', 'MERGE_HEAD')
+        mark.write_text(f'{self.base}\n', encoding='utf-8')
+        self.assertEqual([busfacts._in_merge(places[sid]) for sid in '12'], [True, False])
 
     def test_an_end_fact_holds_500_names_and_the_count_of_the_rest(self):
         names = [f'f{i:03}.py' for i in range(503)]
@@ -637,6 +924,18 @@ class Work(Case):
             with self.subTest(bases):
                 self.assertEqual(sorted(busfacts._changed(self.repo, bases)), files)
                 self.assertEqual(sorted(busfacts._own_files(self.repo, bases, 'work')), files)
+
+    def test_the_read_leaves_the_index_to_the_agent(self):
+        folder = self.tmp / 'linked'
+        git(self.repo, 'worktree', 'add', '-q', '-b', 'story-1', str(folder))
+        self.assertTrue((folder / '.git').is_file())
+        (folder / 'staged.py').write_text('text\n', encoding='utf-8')
+        git(folder, 'add', '--', 'staged.py')
+        os.utime(folder / 'base.py', (1, 1))  # a new time, the same text: Git would note it
+        index = self.repo / '.git' / 'worktrees' / 'linked' / 'index'
+        before = index.read_bytes(), index.stat().st_mtime_ns
+        self.assertEqual(busfacts._changed(folder, []), ['staged.py'])
+        self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
 
     def test_a_push_only_run_has_no_request(self):
         git(self.repo, 'switch', '-qc', 'pushed')

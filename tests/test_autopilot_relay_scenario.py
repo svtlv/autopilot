@@ -15,9 +15,10 @@ remote. The runner, the models, `gh` and `ssh` are the fakes of test_autopilot_e
 test_autopilot_simple_scenario. The two flows share the runner (RUNNER) and the host. Both conductors
 write the same file of requests, so each `gh` waits for the other one (HOST).
 
-The SIMPLE flow starts while the epic waits for the answer to a plan draft. So the two run times overlap,
-and the SIMPLE flow ends first. It does not start before the epic left the checkout: `design start` also
-takes the plan of another flow along (docs/backlog/20261231-autopilot-parallel-flows-move-files.md).
+Both flows start in one checkout before a session writes a file, so each one sees the epic and the plan
+as new files. The epic waits for the answer to its start question and the SIMPLE flow for the answer to
+its implement question. Each order of the two answers has its test: a flow takes its own document only,
+and the document of the other flow stays in the checkout. The SIMPLE flow ends first in both.
 
 It starts real processes and makes real repositories, so the file is in INTEGRATION of
 scripts/run_tests.py.
@@ -39,7 +40,7 @@ from autopilot_driver import (  # noqa: E402
     busstore, common, conductrec, epicexplain, flowdone, flows, flowtext, simpleexplain, watchdog)
 from test_autopilot_conductor_end_git import CHECKED_GH, lines  # noqa: E402
 import test_autopilot_epic_scenario as epic  # noqa: E402  (a module import: no test runs twice)
-from test_autopilot_flows import DRIVER, git  # noqa: E402
+from test_autopilot_flows import DESIGN, DRIVER, git  # noqa: E402
 import test_autopilot_simple_scenario as simple  # noqa: E402  (a module import: no test twice)
 from test_autopilot_steps import EPIC, request_tool  # noqa: E402
 
@@ -256,26 +257,72 @@ class TwoFlows(FlowsCase):
             self.assertNotIn(f'src/story{3 - int(sid)}.py', end['files'])  # of the other story
         self.assertEqual(busstore.live(), [])
 
+    def documents(self):
+        """The epic and the plan of the SIMPLE flow that are in the checkout now."""
+        return [name for name in (DESIGN, simple.PLAN_REL) if (self.repo / name).exists()]
+
+    def both_wait(self):
+        """(the epic flow, the SIMPLE flow): each one waits for the answer that moves its document out
+        of the checkout. Both started before a session wrote a file."""
+        big, small = self.begin('complex', epic.TASK), self.begin('simple', simple.TASK)
+        self.assertEqual(self.documents(), [])  # a session writes after the user accepted its draft
+        for flow, question in ((big, START), (small, IMPLEMENT)):
+            self.chat.watch(flow, question)
+            self.assert_shown(flow, question)
+        self.assertEqual(self.documents(), [DESIGN, simple.PLAN_REL])
+        # the explanation and the question list the files that move: the epic is only a reason why a
+        # branch in this checkout is not possible
+        moves = re.findall(r'Files that move to the new worktree: (.+?)\.\s',
+                           self.chat.shown[small, IMPLEMENT][1])
+        self.assertEqual(moves, [f'`{simple.PLAN_REL}`'] * 2)
+        return big, small
+
+    def implement(self, flow):
+        """The user takes a new worktree; the request of the SIMPLE flow at its end."""
+        [place] = re.findall(r'^  (\d)\. Implement in a new worktree',
+                             self.chat.shown[flow, IMPLEMENT][1], re.M)
+        self.chat.reply(flow, IMPLEMENT, place)
+        return self.finished(flow)
+
+    def accept_plans(self, flow):
+        """The user accepts the plan of story 1, which waits, and then the plan of story 2; the request
+        of the epic at its end."""
+        self.chat.reply(flow, PLAN_DRAFT, 'accept')
+        self.chat.watch(flow, PLAN_DRAFT)
+        self.chat.reply(flow, PLAN_DRAFT, 'accept')
+        return self.finished(flow)
+
+    def assert_apart(self):
+        """No document is left in the checkout, and each branch has the document of its flow only."""
+        self.assertEqual(self.documents(), [])
+        for branch, own, other in ((EPIC, DESIGN, simple.PLAN_REL),
+                                   (simple.BRANCH, simple.PLAN_REL, DESIGN)):
+            with self.subTest(branch=branch):
+                files = {Path(name).name for name in git(
+                    self.remote, 'diff', '--name-only', f'{self.branch}...{branch}').splitlines()}
+                self.assertIn(Path(own).name, files)
+                self.assertNotIn(Path(other).name, files)
+
+    def test_the_answer_to_the_implement_question_comes_first(self):
+        big, small = self.both_wait()
+        self.implement(small)
+        self.assertEqual(self.documents(), [DESIGN])
+        self.assertEqual(self.flow_json(big)['state'], 'active')
+        self.chat.reply(big, START, 'yes')
+        self.chat.watch(big, PLAN_DRAFT)
+        self.accept_plans(big)
+        self.assert_apart()
+
     def test_the_chat_relays_two_flows_and_the_owner_merges_their_requests(self):
         chat = self.chat
-        big = self.begin('complex', epic.TASK)
-        chat.watch(big, START)
-        self.assert_shown(big, START)
+        big, small = self.both_wait()
         chat.reply(big, START, 'yes')
         chat.watch(big, PLAN_DRAFT)  # the user leaves the plan of story 1 open
-
-        small = self.begin('simple', simple.TASK)
-        chat.watch(small, IMPLEMENT)
-        self.assert_shown(small, IMPLEMENT)
-        [place] = re.findall(r'^  (\d)\. Implement in a new worktree', chat.shown[small, IMPLEMENT][1], re.M)
-        chat.reply(small, IMPLEMENT, place)
-        small_pr = self.finished(small)
+        self.assertEqual(self.documents(), [simple.PLAN_REL])
+        small_pr = self.implement(small)
         self.assertEqual(self.flow_json(big)['state'], 'active')
-
-        chat.reply(big, PLAN_DRAFT, 'accept')
-        chat.watch(big, PLAN_DRAFT)  # of story 2
-        chat.reply(big, PLAN_DRAFT, 'accept')
-        big_pr = self.finished(big)
+        big_pr = self.accept_plans(big)
+        self.assert_apart()
         self.assert_bus(big)
         for (flow, question), (_, text) in chat.shown.items():
             with self.subTest(flow=flow, question=question):

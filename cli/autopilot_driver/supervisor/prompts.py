@@ -17,13 +17,12 @@ import hashlib
 import re
 from pathlib import Path
 
-from .. import account, common
+from .. import account, common, otherflows
 from ..patterns import (
     DESIGN_REVIEW_PICK_Q, PLAN_CONTINUE_Q, REVIEW_APPLY_Q, REVIEW_EXTERNAL, REVIEW_NONE,
     REVIEW_PICK_Q, REVIEW_SAME, START_STORY_Q, STOP_HERE)
 from ..common import (
-    clean_line, DRAFT_OPTIONS, log_decision, now, OTHER, read_json, read_jsonl,
-    write_text_atomic)
+    clean_line, DRAFT_OPTIONS, log_decision, now, OTHER, read_json, read_jsonl, write_text_atomic)
 from ..ini import cli_config_paths, runner_settings
 from ..events import DESIGN_MODES
 from ..layout import DESIGNS_DIR, plans_dir
@@ -300,7 +299,7 @@ class PromptMixin:
         offered = [o for o in prompt.get('options') or [] if o != OTHER]
         if question not in (DESIGN_REVIEW_PICK_Q if design else REVIEW_PICK_Q, REVIEW_APPLY_Q):
             return None
-        path = self.review_plan_file()
+        path = self.state['review_file'] = self.review_plan_file()  # the event `waiting` saves it
         target = {'noun': 'design', 'epic_file': path} if design else {'plan_file': path}
         if question != REVIEW_APPLY_Q:
             self.state['review_rounds'] = self.state.get('review_rounds', 0) + 1
@@ -333,22 +332,22 @@ class PromptMixin:
                 'findings': findings, 'default': default}
 
     def review_plan_file(self):
-        """The plan under review: known for --plan-review, else the newest plan of this session.
+        """The plan under review: known for --plan-review, then the one of the last review question
+        (`review_file`), else the newest plan of this session that no other flow recorded.
 
         A design session reviews its epic: `epic_file` (set by `design epic written: <path>` or by
         the start of --design-review), else the newest epic of the designs folder, never a plan."""
-        design = self.meta.get('mode') in DESIGN_MODES
-        known = self.state.get('epic_file' if design else 'plan_file')
-        if known:
-            return known
-        repo = Path(self.meta['repo'])
+        design, repo = self.meta.get('mode') in DESIGN_MODES, Path(self.meta['repo'])
+        known, asked = (self.state.get(k) for k in ('epic_file' if design else 'plan_file', 'review_file'))
+        if known or asked and (repo / asked).is_file():
+            return known or asked
         plans = repo / (DESIGNS_DIR if design else (
             runner_settings(cli_config_paths(str(repo))).get('plans_dir') or 'docs/plans'))
-        since = self.meta.get('created', 0) - 2
-        found = sorted((f.stat().st_mtime, f) for f in plans.glob('*.md')
+        since, others = self.meta.get('created', 0) - 2, otherflows.left(self.meta.get('flow'), repo)
+        found = sorted((f.stat().st_mtime, f.relative_to(repo).as_posix()) for f in plans.glob('*.md')
                        if not (f.name.startswith(DRAFT_PREFIX) and f.suffix == DRAFT_SUFFIX)
                        and f.stat().st_mtime >= since)
-        return found[-1][1].relative_to(repo).as_posix() if found else None
+        return next((name for _, name in reversed(found) if name not in others), None)
 
     def take_stop(self):
         """True when a stop waits in the inbox, before a runner starts: the message is read, and

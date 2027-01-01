@@ -231,7 +231,7 @@ class Follow(Case):
 class Who(Case):
     def test_each_live_story_with_its_stage_branch_and_files(self):
         self.assertEqual(self.bus('who'), 'No story is live.\n')
-        self.git.side_effect = lambda _folder, command, *_: {
+        self.git.side_effect = lambda _folder, command, *_, **_env: {
             'diff': 'src/a.py\0b\x1b[2J.py\0', 'ls-files': ''}.get(command)
         worktree = self.tmp / 'story'
         worktree.mkdir()

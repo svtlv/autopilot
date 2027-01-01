@@ -3,6 +3,7 @@
     post ───────► secret filter ─► bus.lock ─► YYYY-MM.jsonl               one line, never changed
     write_live ─► secret filter ─────────────► live/<flow>.<story>.json   replaced at each change
     read, live, health ◄────────────────────── the same files, with no lock
+    pair_marks ─► overlap.lock ──────────────► overlap.json             what `busoverlap` told
 
 Note: only this module writes the bus folder. A log line stays for ever: the driver deletes, rotates
 and repairs no message. A live record goes when its story ends.
@@ -11,11 +12,13 @@ and repairs no message. A live record goes when its story ends.
   config cannot move the bus. A value that is no absolute path counts as not set, and `health` says so.
 - Only the user can read the files: the driver makes its folders with mode 0700 and each file with
   mode 0600, also in a folder that other users can read.
-- `post` adds one message (`FIELDS`; a fact also has `FACT_FIELDS`). A `key` that the log holds
-  already posts nothing, so a caller can post again after a kill. A `check` can refuse a post: it
-  runs under the lock, so two posts at the same time cannot both pass one limit.
+- `post` adds one message (`FIELDS`; a kind of the driver also has the fields of `DRIVER_FIELDS`). A
+  `key` that the log holds already posts nothing, so a caller can post again after a kill. A `check`
+  can refuse a post: it runs under the lock, so two posts at the same time cannot both pass one limit.
 - `secret_class` is the filter. It refuses a message (`SecretRefused`, with the class of the secret
-  only). In a fact and in a live record, it writes `[hidden]` for the field or the file name.
+  only). In a fact, in an overlap message and in a live record, it writes `[hidden]` for the field or
+  the file name. A text that names files takes them from `safe_names`: else one secret name hides all
+  of the text.
 - `read` skips a damaged line and counts it. A writer that was killed leaves such a line: the next
   post ends it and keeps it.
 - `Tail` gives the new messages at each call. It reads full lines only: a writer can be in the middle
@@ -37,13 +40,18 @@ from . import common, configfile, decidejob, ini
 SECTION, DIR_KEY = 'bus', 'dir'  # `[bus] dir` of the user config
 LIVE = 'live'
 LOCK = 'bus.lock'
+OVERLAPS, OVERLAP_LOCK = 'overlap.json', 'overlap.lock'
 LOCK_WAIT_S = 5  # a step of a flow never waits long for the bus
 MONTH_RE = re.compile(r'[0-9]{4}-[0-9]{2}\.jsonl')
-# the kinds of a message: to a channel, to one address (`to`), and of the driver about a story
-KINDS = MESSAGE, DIRECT, FACT = 'message', 'direct', 'fact'
+# the kinds of a message: to a channel, to one address (`to`), of the driver about a story, and of the
+# driver to a story that changes the same file as another one
+KINDS = MESSAGE, DIRECT, FACT, OVERLAP = 'message', 'direct', 'fact', 'overlap'
 FIELDS = ('channel', 'author', 'kind', 'to', 'text')
 FACT_FIELDS = ('fact', 'flow', 'story', 'stage', 'result', 'branch', 'request', 'commit', 'files',
                'more')
+# the more fields of a kind that only the driver posts. A secret in it is hidden, not refused
+DRIVER_FIELDS = {FACT: FACT_FIELDS, OVERLAP: ('files', 'more')}
+MAX_FILES = 500  # the file names of one message; its field `more` counts the other ones
 # the fields whose text comes from Git, a host or a person. The other ones are ids and fixed words of
 # the driver, and `channel` is the path that names the repository: a hidden one would lose the message
 FREE_FIELDS = ('text', 'branch', 'request', 'commit')
@@ -132,16 +140,23 @@ def secret_class(text, repo=None, configs=()):
     return _secret(text, _known(repo, configs))
 
 
+def _shown(names, known):
+    """The names, with HIDDEN in the place of each one that holds a secret."""
+    names = list(names)
+    if not _secret('\n'.join(names), known):  # one check for the normal case
+        return names
+    return [HIDDEN if _secret(name, known) else name for name in names]
+
+
 def _hide(record, known):
     """Write HIDDEN for each free field and each file name of record that holds a secret."""
     for name in FREE_FIELDS:
         if record.get(name) and _secret(record[name], known):
             record[name] = HIDDEN
     files = record.get('files')
-    if files and _secret('\n'.join(files), known):  # one check for the normal case
-        shown = {name: HIDDEN if _secret(name, known) else name for name in files}
-        record['files'] = {shown[name]: seen for name, seen in files.items()} \
-            if isinstance(files, dict) else [shown[name] for name in files]
+    if files:
+        shown = _shown(files, known)
+        record['files'] = dict(zip(shown, files.values())) if isinstance(files, dict) else shown
 
 
 def hide(record, repo=None, configs=()):
@@ -153,6 +168,12 @@ def _encodable(value):
     """The JSON value with a `?` for each character that UTF-8 cannot hold: an argument of a command
     and a file name can have any bytes."""
     return json.loads(json.dumps(value, ensure_ascii=False).encode('utf-8', 'replace'))
+
+
+def safe_names(names, repo=None, configs=()):
+    """The file names in their order, as the bus stores them: HIDDEN for one with a secret. A raw name
+    and a name of a live record then compare as equal. repo, configs: as for `post`."""
+    return _shown(_encodable(list(names)), _known(repo, configs))
 
 
 # The log
@@ -253,18 +274,17 @@ def _ready_month(path):
 def post(message, key=None, repo=None, check=None, configs=()):
     """Append message to the log of this month; the stored message.
 
-    message: a dict with FIELDS, and with FACT_FIELDS for a fact; a missing field is null. key: None
-    comes back, and nothing is written, when a message of this month or of the month before has the
-    same one. repo: the repository whose runner config also names secrets. configs: more runner config
-    files that name secrets. check(messages, t) gets the
-    messages of these two months and the time of the post, and it raises to refuse the post. Raises
-    SecretRefused (not for a fact) and OSError.
+    message: a dict with FIELDS, and with the DRIVER_FIELDS of its kind; a missing field is null. key:
+    None comes back, and nothing is written, when a message of this month or of the month before has
+    the same one. repo: the repository whose runner config also names secrets. configs: more runner
+    config files that name secrets. check(messages, t) gets the messages of these two months and the
+    time of the post, and it raises to refuse the post. Raises SecretRefused (not for a kind of
+    DRIVER_FIELDS) and OSError.
     """
-    fact = message.get('kind') == FACT
-    names = FIELDS + (FACT_FIELDS if fact else ())
-    body = _encodable({name: message.get(name) for name in names})
+    kind = message.get('kind')
+    body = _encodable({name: message.get(name) for name in FIELDS + DRIVER_FIELDS.get(kind, ())})
     known = _known(repo, configs)
-    if fact:
+    if kind in DRIVER_FIELDS:
         _hide(body, known)
     elif found := _secret(body['text'] or '', known):
         raise SecretRefused(found)
@@ -326,6 +346,22 @@ def live():
     records = [common.read_dict(path / name) for name in names if _is_file(path / name)]
     return [record for record in records
             if all(isinstance(record.get(name), str) for name in ('flow', 'story'))]
+
+
+# The overlap marks
+
+@contextlib.contextmanager
+def pair_marks():
+    """The marks of `busoverlap`, {pair of stories: mark}, under OVERLAP_LOCK. The with block changes the
+    dict in place. A change is saved at the end of the block, and not after an error in it."""
+    path = _make_folder()
+    with common.file_lock(path / OVERLAP_LOCK, wait=LOCK_WAIT_S):
+        marks = common.read_dict(path / OVERLAPS) if _is_file(path / OVERLAPS) else {}
+        before = json.dumps(marks)
+        yield marks
+        if json.dumps(marks) != before:
+            common.atomic_write(path / OVERLAPS, json.dumps(marks, ensure_ascii=False),
+                                opener=_private)
 
 
 # The health
