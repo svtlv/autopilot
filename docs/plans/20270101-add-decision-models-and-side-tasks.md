@@ -166,25 +166,25 @@
 - Create: `tests/test_autopilot_busside.py`
 - Modify: `tests/test_autopilot_side.py`, `test_autopilot_side_route.py`, `test_autopilot_busrules.py`, `test_autopilot_bus_scenario.py`, `test_autopilot_launcher.py`
 
-- [ ] `side start` writes the shim into `side/<id>/bin/` after it routes the brief. The shim holds the task folder only.
-- [ ] The side shim call needs `common.SCRIPT`. Use the `busshim.py` function of Task 1 for it. Each new use of `common.SCRIPT` gets its row in `SCRIPT_USES` of `tests/test_autopilot_launcher.py`.
-- [ ] Then `side start` appends the rules to `brief.md`. An `OSError` here stops no task.
-- [ ] `busrules.py` splits the rules into the common items and the path items. The run and job text do not change.
-- [ ] The side rules give the full path of the shim, for each shell of the system. They forbid `autopilot bus say`.
-- [ ] `busside.py` reads the state root, the flow and the task from the task folder. It takes the commands of `busshim` (make the parser public).
-- [ ] Add `busside.py` to "Code Layout" of `driver.md`: the diagram at its import level and the table row.
-- [ ] It uses `busagent.Agent` with the address `<flow>/s<N>`. So the limits, the filter and the read mark are the same.
-- [ ] Give this agent the repository and the channel of the worktree, as in Task 2. A task with no worktree uses those of the flow.
-- [ ] Before `read` and `say`, it calls `busfacts.refresh` for the task. So a new overlap message is in the same `read`.
-- [ ] Save the read mark only after the print.
-- [ ] When a write is refused (`PermissionError` or a read-only file system), say it and say to go on. `who`, `read` and search still work.
-- [ ] Each other bus error gives the text "not available". The exit code is 2 for a wrong command line, else 0.
-- [ ] `cmd_shim` sends both bus shim names to `busside.py`. Add no line to `control.py`.
-- [ ] `sidecli.cmd_side_done` calls `busfacts.refresh` before `side.done`. `side.py` cannot import `busfacts`, because `busfacts` imports `side`.
-- [ ] Test: the shim text, the brief with the rules, and a route call that gets the brief with no rules.
-- [ ] Test: each command, each limit, a secret, and a read-only bus folder for `say` and `read`.
-- [ ] Test: `side done` reads the files and posts the overlap before the end fact.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot_side tests.test_autopilot_side_scenario tests.test_autopilot_side_clean tests.test_autopilot_bus_scenario`. All tests must pass before Task 4.
+- [x] `side start` writes the shim into `side/<id>/bin/` after it routes the brief. The shim holds the task folder only.
+- [x] The side shim call needs `common.SCRIPT`. Use the `busshim.py` function of Task 1 for it. Each new use of `common.SCRIPT` gets its row in `SCRIPT_USES` of `tests/test_autopilot_launcher.py`.
+- [x] Then `side start` appends the rules to `brief.md`. An `OSError` here stops no task.
+- [x] `busrules.py` splits the rules into the common items and the path items. The run and job text do not change.
+- [x] The side rules give the full path of the shim, for each shell of the system. They forbid `autopilot bus say`.
+- [x] `busside.py` reads the state root, the flow and the task from the task folder. It takes the commands of `busshim` (make the parser public).
+- [x] Add `busside.py` to "Code Layout" of `driver.md`: the diagram at its import level and the table row.
+- [x] It uses `busagent.Agent` with the address `<flow>/s<N>`. So the limits, the filter and the read mark are the same.
+- [x] Give this agent the repository and the channel of the worktree, as in Task 2. A task with no worktree uses those of the flow.
+- [x] Before `read` and `say`, it calls `busfacts.refresh` for the task. So a new overlap message is in the same `read`.
+- [x] Save the read mark only after the print.
+- [x] When a write is refused (`PermissionError` or a read-only file system), say it and say to go on. `who`, `read` and search still work.
+- [x] Each other bus error gives the text "not available". The exit code is 2 for a wrong command line, else 0.
+- [x] `cmd_shim` sends both bus shim names to `busside.py`. Add no line to `control.py`.
+- [x] `sidecli.cmd_side_done` calls `busfacts.refresh` before `side.done`. `side.py` cannot import `busfacts`, because `busfacts` imports `side`.
+- [x] Test: the shim text, the brief with the rules, and a route call that gets the brief with no rules.
+- [x] Test: each command, each limit, a secret, and a read-only bus folder for `say` and `read`.
+- [x] Test: `side done` reads the files and posts the overlap before the end fact.
+- [x] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot_side tests.test_autopilot_side_scenario tests.test_autopilot_side_clean tests.test_autopilot_bus_scenario`. All tests must pass before Task 4.
 
 ### Task 4: Verify the acceptance criteria
 

@@ -21,21 +21,25 @@ The brief and the result are text of the user. They stay in files of the task fo
               empty and has not changed for QUIET_S seconds ends the task (`refresh`)
     secret    the result holds a secret or the name of a secret key (`show` prints no text then)
 
+The subagent of a task is on the team chat too. After the route, `start` writes the command
+`autopilot-bus` of the task into `side/<id>/bin/` and adds the chat rules to `brief.md`, so the
+route sees the brief of the user only. The shim holds the task folder only (`busside`).
+
 The record is written before the work place is made (`starting`). A kill in between leaves a task
 with the worktree that `flow stop`, `done` and `clean` find again. The driver never deletes
 `side.json` or a folder `side/<id>/`: a task that cannot start is taken out of the record only.
 `done` keeps a worktree; `cleanup.remove_side` removes it.
 
-Layer: it imports `common`, `flows`, `gitlock`, `routing`, `sideplace`, `worktree`, `decidejob` and
-`ini`. `busfacts`, `busview`, `placeuse`, `cleanup`, `flowcmd` and `sidecli` import it, so it never
-imports them.
+Layer: it imports `busrules`, `busshim`, `common`, `decidejob`, `flows`, `gitlock`, `ini`,
+`routing`, `sideplace` and `worktree`. `busfacts`, `busside`, `busview`, `placeuse`, `cleanup`,
+`flowcmd` and `sidecli` import it, so it never imports them.
 """
 import contextlib
 import json
 import os
 import re
 
-from . import common, decidejob, ini, routing, sideplace
+from . import busrules, busshim, common, decidejob, ini, routing, sideplace
 from .backlog import same_path
 from .flows import PENDING, QUIET_STATES, STOP_STATES, FlowError, require_flow
 from .gitlock import places_lock
@@ -45,6 +49,7 @@ RECORD = 'side.json'
 LOCK = 'side.lock'  # held while an id is counted or the record changes
 FOLDER = 'side'  # the folder of the tasks: side/<id>/
 BRIEF, RESULT = 'brief.md', 'result.txt'
+BIN = 'bin'  # the command of the team chat of a task: side/<id>/bin/
 STATES = ('starting', 'running', 'ended', 'done', 'stopped')
 OPEN = ('starting', 'running')
 HOSTS = ('claude', 'codex')
@@ -259,6 +264,7 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
     if task is None:  # `flow stop` or `done` came while agrouter was called
         raise FlowError(f'side task {sid} was closed while its model was routed; '
                         'start no subagent for it')
+    _give_chat(task_dir(flow, sid), text)
     out = {'flow': flow, **public(flow, task), 'brief_file': str(task_dir(flow, sid) / BRIEF)}
     if work['kind'] == 'none':
         out['checkout'] = CHECKOUT_NOTE
@@ -282,6 +288,16 @@ def _route_task(flow, sid, host, repo):
         stored = dict(task)
     routing.log_route(flow, f'side-{sid}', routing.SIDE, host, route, reason=fixed)
     return stored
+
+
+def _give_chat(folder, brief):
+    """Write the command of the team chat into `bin` of the task folder, then add its rules to the
+    brief. A failure stops no task: its subagent then gets no rules."""
+    with contextlib.suppress(OSError):
+        bindir = common.make_dirs(folder / BIN)
+        busshim.write(bindir, folder, busshim.SIDE)
+        rules = busrules.side_section(str(bindir / busshim.NAME), common.WINDOWS)
+        common.atomic_write(folder / BRIEF, f'{brief}\n{rules}')
 
 
 def _roll_back(flow, sid):

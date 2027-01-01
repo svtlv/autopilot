@@ -143,9 +143,9 @@ class CommandLines(Case):
         with mock.patch.object(busshim.os, 'read', side_effect=AssertionError('it read a terminal')), \
                 mock.patch.object(sys, 'stdin', mock.Mock(isatty=lambda: True)), \
                 self.assertRaisesRegex(busshim.Refused, 'There is no text'):
-            busshim._request(['say'])
+            busshim.parse(['say'])
         with mock.patch.object(sys, 'stdin', None), self.assertRaises(busshim.Refused):
-            busshim._request(['say'])
+            busshim.parse(['say'])
 
     def test_a_text_over_8_kb_is_refused_and_no_more_is_read(self):
         self.refused('say', says='The text is too long.', typed=b'a' * 100_000)
@@ -157,7 +157,7 @@ class CommandLines(Case):
         self.addCleanup(os.close, target)  # the end of the reader thread
         with open(source, closefd=False) as stdin, mock.patch.object(sys, 'stdin', stdin), \
                 self.assertRaisesRegex(busshim.Refused, 'did not end'):
-            busshim._request(['say'])
+            busshim.parse(['say'])
 
 
 class NoAnswer(Case):

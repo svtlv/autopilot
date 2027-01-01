@@ -98,7 +98,7 @@ class StateMachine(SideCase):
         self.assertEqual(out['work']['kind'], 'none')
         self.assertEqual(out['route'], {'host': 'claude', 'model': None, 'effort': None, 'source': 'host-default'})
         self.assertEqual(out['result_file'], str(self.folder / 'side' / 's1' / 'result.txt'))
-        self.assertEqual(Path(out['brief_file']).read_text(encoding='utf-8'), BRIEF)
+        self.assertTrue(Path(out['brief_file']).read_text(encoding='utf-8').startswith(BRIEF))
         self.assertIn('change no file', out['checkout'])
         self.assertEqual(self.state_of('s1'), 'running')
         self.refused(side.show, self.flow, 's1', text='no result yet')
@@ -122,8 +122,8 @@ class StateMachine(SideCase):
         ids = [self.start()['id'] for _ in range(3)]
         self.assertEqual(ids, ['s1', 's2', 's3'])
         for sid in ids:
-            self.assertEqual(side.task_dir(self.flow, sid).joinpath('brief.md')
-                             .read_text(encoding='utf-8'), BRIEF)
+            self.assertTrue(side.task_dir(self.flow, sid).joinpath('brief.md')
+                            .read_text(encoding='utf-8').startswith(BRIEF))
         self.assertEqual([t['id'] for t in side.list_tasks(self.flow)], ids)
 
     def test_a_result_file_that_changed_a_moment_ago_keeps_the_task_running(self):

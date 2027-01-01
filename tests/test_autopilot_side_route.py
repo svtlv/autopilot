@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 import test_autopilot_side as base  # noqa: E402  (a module import: no test runs twice)
-from autopilot_driver import common, routing, side  # noqa: E402
+from autopilot_driver import busrules, common, routing, side  # noqa: E402
 from autopilot_driver.flows import FlowError  # noqa: E402
 
 CLAUDE = [{'name': 'claude-opus-5-5', 'aliases': 'opus', 'efforts': ['low', 'high'], 'about': ''}]
@@ -98,7 +98,8 @@ class Routed(RouteCase):
         self.assertEqual(run['argv'][1:3], ['--cli', 'claude'])
         stored = side.task_dir(self.flow, 's1') / side.BRIEF
         self.assertEqual(run['argv'][run['argv'].index('--prompt-file') + 1], str(stored))
-        self.assertEqual(run['brief'], base.BRIEF)
+        self.assertEqual(run['brief'], base.BRIEF)  # the chat rules come after the route
+        self.assertIn(busrules.HEADING, stored.read_text(encoding='utf-8'))
 
     def test_codex_keeps_the_model_id_and_claude_gets_the_family_word(self):
         self.answers.append(answer('gpt-6.2-sol', 'low', cli='codex'))

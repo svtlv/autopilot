@@ -26,7 +26,8 @@ Rules:
 - The branches that another flow took over are in the report of that flow.
 
 Layer: it imports `backlog`, `cleanwatch`, `creation`, `endpass`, `flowclean`, `flowreopen`, `flows`,
-`guard`, `removal`, `retry` and `side`. `reportfacts`, `reportwork`, `termhead` and `termtext` import it.
+`guard`, `removal`, `retry`, `side` and `termtext`. `reportfacts`, `reportwork` and `termhead` import
+it.
 """
 from pathlib import Path
 from shlex import quote
@@ -37,10 +38,10 @@ from .backlog import same_path
 from .cleanwatch import recorded_final
 from .creation import EPIC, GONE, KEEP, REMOVED, RUN, SIDE, STORY
 from .flows import DONE, STOP_STATES, requeue_command
+from .termtext import SIDE_SUBJECT
 
 CLASS = 'cleanup'  # the class of a problem of this module
 KEPT, DELIVERABLE = 'kept', creation.DELIVERABLE  # the states of a row, beside REMOVED
-SIDE_SUBJECT = 'side-'  # of a side task: `side-s1`, as the role of its route line
 TAKEN = 'taken-over'  # a code of this module: the clean-up refuses the whole flow
 # the parts of a branch, in the order of their removal
 PARTS = {'worktree': 'the worktree', 'remote_branch': 'the remote branch',

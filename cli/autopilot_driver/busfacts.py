@@ -55,8 +55,8 @@ A side task (`side`) is a story with the id `s<N>` (`_side_stories`):
 
 Layer: it imports `busgit`, `busoverlap`, `busstore`, `common`, `conductrec`, `epicstory`,
 `flowdone`, `flows`, `gate`, `gitpath`, `guard`, `layout`, `place`, `side`, `simplestory` and
-`worktree`. `busagent`, `buscli`, `busview`, `cli`, `conductor` and `supervisor/progress.py` import
-it.
+`worktree`. `busagent`, `buscli`, `busside`, `busview`, `cli`, `conductor`, `sidecli` and
+`supervisor/progress.py` import it.
 """
 import contextlib
 from pathlib import Path
@@ -182,6 +182,15 @@ def find(flow, sid):
     record = info and conductrec.read(flow)
     found = stories(info, record) if info else ()
     return info, record, next((story for story in found if story.id == sid), None)
+
+
+def side_place(flow, sid):
+    """(repository, channel) of the work of the side task sid, for its agent on the bus."""
+    info, record, story = find(flow, sid)
+    work = _work(info, record, story)
+    old = next((live for live in busstore.live() if (live['flow'], live['story']) == (flow, sid)),
+               {})
+    return work['repo'], _channel(info, work, old)
 
 
 def owed(mark, story):

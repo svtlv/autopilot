@@ -10,6 +10,10 @@ Note: the shim file in `bin` of a run, or of a decision model, holds the path of
 `AP _shim`, which calls `main`. The command knows no other path: not the bus folder, the session or
 the state folder. The supervisor sets the author.
 
+A side task has no supervisor. Its shim has the same file names, but it gives the name SIDE and the
+task folder to `AP _shim`, and `busside` does the command with the parser and the texts of this
+module.
+
 - The answer file goes only after the print. So the supervisor knows that the agent got the answer,
   and it can move the read mark. An answer that comes after the wait stays there.
 - After the wait, a `say` request stays, and the supervisor posts it later. Each other request goes.
@@ -21,7 +25,7 @@ the state folder. The supervisor sets the author.
   text comes from standard input only.
 - The exit code is 2 for a wrong command line, else 0: the chat is help, and no agent stops for it.
 
-Layer: it imports `common` and `outbox`. `control`, `sessions`, `supervisor.bus` and
+Layer: it imports `common` and `outbox`. `busside`, `sessions`, `side`, `supervisor.bus` and
 `supervisor.survive` import it.
 """
 import contextlib
@@ -36,6 +40,7 @@ from pathlib import Path
 from . import common, outbox
 
 NAME = 'autopilot-bus'
+SIDE = 'autopilot-bus-side'  # what the shim of a side task gives to `_shim`
 NO_TEXT = '--no-text'  # the flag of the `.cmd` shim, before the arguments of the agent
 WAIT_S = 10  # for the answer, and for the end of standard input
 POLL_S = 0.1
@@ -69,10 +74,10 @@ def shims(call):
     return texts
 
 
-def write(bindir, outbox):
-    """Write the shim files of the command for the outbox folder into bindir. The shim starts the
-    entry file with this Python."""
-    call = [sys.executable, '-X', 'utf8', str(common.SCRIPT), '_shim', NAME, str(outbox)]
+def write(bindir, folder, name=NAME):
+    """Write the shim files of the command into bindir. The shim starts the entry file with this
+    Python. name: NAME with the outbox folder of a run, or SIDE with the folder of a side task."""
+    call = [sys.executable, '-X', 'utf8', str(common.SCRIPT), '_shim', name, str(folder)]
     for name, text in shims(call).items():
         common.write_text_atomic(bindir / name, text)
         (bindir / name).chmod(0o755)
@@ -101,7 +106,7 @@ def _typed():
     return got.decode('utf-8-sig', 'replace')
 
 
-def _request(args):
+def parse(args):
     """The arguments of `outbox.request` for the command line of the agent."""
     no_text = args[:1] == [NO_TEXT]
     command, *rest = (args[1:] if no_text else args) or ['']
@@ -180,7 +185,7 @@ def _ask(folder, request):
 def main(folder, args):
     """Run the command line args of an agent for the outbox folder; the exit code."""
     try:
-        _ask(Path(folder), _request(list(args)))
+        _ask(Path(folder), parse(list(args)))
     except Refused as exc:
         print(exc)
         return 2

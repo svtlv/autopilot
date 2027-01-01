@@ -8,6 +8,8 @@ reads the bus with `AP bus`.
 Note: the good bus shows both flows at the same time, and it stays after the clean-up of the flows. A
 bus with a problem changes no flow: both end `done`, and only `doctor` and `AP bus` name the problem.
 
+Also a side task beside a flow that waits: its subagent uses the shim of its brief.
+
 The conductors, the sessions and Git are real. The runner, `gh` and `ssh` are the fakes of
 test_autopilot_simple_scenario and test_autopilot_relay_scenario. The runner takes the plan of its
 call, so each flow has its own branch and its own module. No decision model starts.
@@ -26,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import busfacts, busview, common, flows  # noqa: E402
+from autopilot_driver import busfacts, busshim, busview, common, flows, side  # noqa: E402
 from autopilot_driver.termtext import ARROW  # noqa: E402
 from test_autopilot_flows import DRIVER  # noqa: E402
 import test_autopilot_relay_scenario as relay  # noqa: E402  (a module import: no test runs twice)
@@ -143,6 +145,41 @@ class GoodBus(BusCase):
         return {str(path.relative_to(folder)): (path.stat().st_mode,
                                                 path.read_bytes() if path.is_file() else None)
                 for path in [folder, *folder.rglob('*')]}
+
+    def bus(self, task, *args):
+        """What the subagent of a side task gets from its command: the shim of its brief, from
+        another folder and with no state variable."""
+        shim = Path(task['brief_file']).parent / side.BIN / busshim.file_names()[-1]
+        env = {name: value for name, value in self.env.items() if name != 'AUTOPILOT_STATE_DIR'}
+        res = subprocess.run([str(shim), *args], cwd=self.tmp.name, env=env, capture_output=True,
+                             text=True, encoding='utf-8', timeout=60)
+        self.assertEqual((res.returncode, res.stderr), (0, ''), res.stdout)
+        return res.stdout
+
+    def test_the_owner_follows_a_side_task(self):
+        self.env['FAKE_REPLY'] = str(Path(self.tmp.name) / 'reply.txt')
+        flow = self.waiting('cache')
+        brief = Path(self.tmp.name) / 'brief.md'
+        brief.write_text('Read the logs of the nightly job.\n', encoding='utf-8')
+        task = self.ap('side', 'start', '--flow', flow, '--brief-file', str(brief),
+                       '--host', 'claude', '--worktree')
+        address = f'{flow}/{task["id"]}'
+        self.assertIn('## Team chat rules', Path(task['brief_file']).read_text(encoding='utf-8'))
+        self.assertIn(address, self.who())
+        self.assertIn('Posted.', self.bus(task, 'say', 'I read the logs'))
+        self.assertEqual([parts[2:] for parts in self.messages('--from', address, '--kind',
+                                                               'message')],
+                         [[address, 'message', 'I read the logs']])
+        self.say('--to', address, 'Skip the old runs')
+        self.assertIn('Skip the old runs', self.bus(task, 'read'))
+        result = Path(task['result_file'])
+        result.write_text('No error.\n', encoding='utf-8')
+        os.utime(result, (0, 0))  # settled
+        self.ap('side', 'done', '--flow', flow, '--id', task['id'])
+        self.assertEqual(set(self.who()), {f'{flow}/simple'})
+        self.assertEqual([parts[4] for parts in self.messages('--from', address, '--kind', 'fact')],
+                         ['the side task starts', 'the side task ended: done'])
+        self.go_on(flow)
 
     def test_the_owner_follows_two_flows_to_their_end(self):
         self.env['FAKE_REPLY'] = str(Path(self.tmp.name) / 'reply.txt')
