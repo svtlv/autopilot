@@ -1532,6 +1532,7 @@ takes the state of the lost one over.
 | `no_review`, `external_over` | `no_review` holds why the run has no external review, and the first reason stays. `external_over` marks a review that ended: a later skip or runner line sets no `no_review`. |
 | `review_rounds`, `review_revised`, `review_reviewer` | The plan review continues in its round. |
 | `epic_file` | The epic path of a design session stays (from `design epic written: <path>` or the result line). |
+| `review_file` | The plan under review stays the same one ("The Files of Another Flow"). |
 | `repo_draft` | The supervisor keeps the path and checksum of the review copy. It can remove the unchanged copy after the resumed runner saves the approved document. |
 | `task_log`, `steps` | The report has the work of both supervisors. |
 | `router_warned` | The router warning of the run does not come again ("Grouped Updates"). The supervisor holds a warning that ends in `:` up to 2 s for its reason on the next line (a line that the runner wrapped), then posts one event. |
@@ -5778,6 +5779,7 @@ later. Each other changed file goes with the flow that moves.
 |---|---|
 | Which flow is open? | Each flow that is not `done` and that no other flow took over (`taken_over`). A paused or stopped flow is open |
 | Which records name a file? | The input plan and the plan of the SIMPLE story (also with its other date form), `plan_file` and `epic_file` of a session in this checkout, the design paths of `flow.json`, and a backlog item that is a file of this checkout |
+| Which record names a plan in review? | `review_file` of the session, until `plan_file` is there. The runner names a new plan only after the full plan review. So the supervisor saves the path at the first review question |
 | Which files always go? | A file that this flow recorded too, the plan of the run and the epic of `design start` |
 | Who takes a file that no flow recorded? | The flow that moves first. The note in the flow log names it |
 | What does the flow log say? | One note for each `design start` and each new run worktree. It names the moved files, and the files that stayed with their flow |
@@ -5788,8 +5790,11 @@ with `source`). After the move, the checkout loses the lines of the items that m
 (`backlog.drop_lines`). An item that is still a file of the checkout keeps its line. A stop at each
 point is safe: the next run of the command does these steps again, with the same result.
 
-A runner can write a plan before the driver records it. For this short time, another flow can take
-the file. The note in the flow log then names it.
+The supervisor looks for the plan in review itself (`review_plan_file`): it takes the newest plan of
+the session that no other flow recorded. The next rounds and a new supervisor keep this path.
+
+A runner writes a plan a short time before the first review question. In this time, another flow can
+take the file. The note in the flow log then names it.
 
 ## The Message Bus
 
@@ -6162,7 +6167,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `plancheck.py` | `check-plan`, `plan-rev` |
 | `layout.py` | the docs folders, context files and the plan context line, the safety section of a run plan (`lacks_safety_rules`, `ensure_safety_rules`), a runner path relative to the repository (`repo_relative`), `layout` |
 | `backlog.py` | backlog item files, the README navigation (`readme_add`, and `drop_lines` for the items that moved out of a checkout), the flow record, the publish commit, `backlog add`, `backlog list` |
-| `otherflows.py` | the files that the other open flows of a checkout recorded ("The Files of Another Flow"): `left` gives each file with its flow, and `named` gives them for a log line; imports `backlog`, `common`, `flows`, `gitpath`, `guard`, `layout` and `simplestory`; `designstart`, `runcmd` and `simpledecide` import it |
+| `otherflows.py` | the files that the other open flows of a checkout recorded ("The Files of Another Flow"): `left` gives each file with its flow, and `named` gives them for a log line; imports `backlog`, `common`, `flows`, `gitpath`, `guard`, `layout` and `simplestory`; `designstart`, `runcmd`, `simpledecide` and `supervisor/prompts` import it |
 | `design.py` | design (epic) files: steps, `design check` (`check_design`; with `full`, also the parts for the owner: `owner_problems`), dependency waves, ready steps, the steps that need a step (`dependents`), the story table, the open questions of a step, the step description |
 | `flows.py` | flow state (`flow.json` under the flow lock), the claim of the conductor (`claim`, which ends each other active claim; `release`), worker leases (`worker_lease`), the flow watcher lease state, step states (`set_step`, with `drop`: the step fields that the same write removes; `SlotsFull` when no slot is free), the limit of active stories of the flow (`max_active`), the plan description of a step, `launch_problem` (a `pending` or stopped flow starts no runner), the accepted epic revision (`blob_hash`, `accept_design`, `design_problem`), `story_label`; the queue records (`flow_questions`) and the order of the queue (`takes_auto`, `queue_of`, `queue_summary`) |
 | `chataccount.py` | the account of the chat and the pending switch (`account_switch`): `observe` (one write, only on a change, only for the owner chat), the holder of a session (`holder_of`: its flow, else the first session of its resume chain with `chat-account.json`) and its folder (`folder_of`), the sessions of a resume chain (`chain`), `flows_of_chat` and `chains_of_chat` (the light owner scans of the hooks); the parts of a session that follow the chat (`following`, `follow_list`, `early_follows`) and the account of a resume (`resume_account`); the `switch` decisions (`log_change`, `log_switch`); imports `account`, `common` and `flows`; `acctswitch`, `control`, `flowcmd`, `flowwatch`, `hooks`, `report` and `switchreport` import it |

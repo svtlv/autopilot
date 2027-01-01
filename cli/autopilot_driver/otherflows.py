@@ -15,6 +15,8 @@ Rules:
 - These records name a file: the input plan and the plan of the SIMPLE story, also with its other
   date form; `plan_file` and `epic_file` of a session that works in this checkout; the design paths of
   flow.json; a backlog item that is a file of this checkout.
+- The runner names a new plan only after the full plan review. Until then, `review_file` of the
+  session counts: the supervisor saves it at the first review question (`review_prompt`).
 - A file that this flow recorded too is its own, and so is the file that it starts with (`goes`).
 - The backlog README holds the lines of all flows. It stays when another open flow has an item in
   this checkout. The caller then moves only the lines of its flow (`backlog.write_pending` with
@@ -22,14 +24,13 @@ Rules:
 - A file that no flow recorded goes with the flow that moves first. The flow log names it.
 
 Layer: it imports `backlog`, `common`, `flows`, `gitpath`, `guard`, `layout` and `simplestory`.
-`designstart`, `runcmd` and `simpledecide` import it.
+`designstart`, `runcmd`, `simpledecide` and `supervisor/prompts` import it.
 """
 from pathlib import Path
 
 from . import backlog, common, flows, gitpath, guard, layout, simplestory
 
 DESIGNS = ('design', 'epic', 'accepted_design')  # the fields of flow.json with the path of the epic
-WRITTEN = ('plan_file', 'epic_file')  # the fields of state.json with the document of a session
 
 
 def _is_open(info):
@@ -51,7 +52,8 @@ def _session_files(repo):
             if not path.exists():
                 common.on_lost(path)
             state = common.read_dict(path)
-            out.setdefault(meta['flow'], []).extend(state.get(key) for key in WRITTEN)
+            out.setdefault(meta['flow'], []).extend(
+                (state.get('plan_file') or state.get('review_file'), state.get('epic_file')))
     return out
 
 

@@ -21,8 +21,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    backlog, common, conductrec, designstart, flows, otherflows, runcmd, sessions, simpledecide,
-    worktree)
+    backlog, common, conductrec, designstart, flows, otherflows, patterns, runcmd, sessions,
+    simpledecide, supervisor, worktree)
 from test_autopilot_flows import DESIGN, git  # noqa: E402
 from test_autopilot_steps import EpicRepo, PLAN, SMALL  # noqa: E402
 
@@ -89,6 +89,8 @@ class Records(RecordCase):
             'input plan': lambda: self.flow(OTHER, plan=str(self.repo / plan)),
             'plan of the story': lambda: self.story_plan(OTHER, plan),
             'plan of a session': lambda: self.session(OTHER, plan_file=plan),
+            'plan in review': lambda: self.session(OTHER, review_file=plan),
+            'plan after its review': lambda: self.session(OTHER, review_file='a.md', plan_file=plan),
             'plan with its full path': lambda: self.session(OTHER, plan_file=str(self.repo / plan)),
             'epic of a session': lambda: self.session(OTHER, epic_file=epic),
             'design': lambda: self.flow(OTHER, kind='complex', design={'path': epic}),
@@ -107,6 +109,34 @@ class Records(RecordCase):
         self.session(OTHER)
         self.story_plan(OTHER, PLAN_REL)  # a model gave the plan the other date form
         self.assertEqual(self.left(), {PLAN_REL: OTHER, 'docs/plans/2026-12-10-cache.md': OTHER})
+
+    def test_the_review_question_records_the_plan_that_the_runner_did_not_name_yet(self):
+        theirs, third = 'docs/plans/20261210-theirs.md', 'docs/plans/20261210-third.md'
+        self.flow(MINE)
+        self.flow(OTHER)
+        self.flow('flow-third', plan=str(self.repo / third))
+        self.session(OTHER)
+        for age, name in ((0, third), (5, theirs)):  # the newest plan is the one of the third flow
+            common.write_text_atomic(self.repo / name, PLAN)
+            written = common.now() - age
+            os.utime(self.repo / name, (written, written))
+        [folder] = (self.state / 'sessions').iterdir()
+        common.write_json(folder / 'session.json', {
+            'flow': OTHER, 'kind': 'plan', 'repo': str(self.repo), 'target': 'add it', 'argv': ['ralphex'],
+            'created': common.now() - 60, 'policy': {}})
+        sup = supervisor.Supervisor(folder)
+        self.addCleanup(sup.log.close)
+        self.assertEqual(self.left(), {third: 'flow-third'})
+        ask = {'kind': 'question', 'question': patterns.REVIEW_PICK_Q, 'free_text': True,
+               'options': [patterns.REVIEW_SAME, patterns.REVIEW_SKIP]}
+        sup.handle_prompt(dict(ask))
+        self.assertEqual(sup.state['waiting']['review']['plan_file'], theirs)
+        self.assertEqual(self.left(), {theirs: OTHER, third: 'flow-third'})
+        # the next round keeps the plan, also when somebody writes a newer file
+        common.write_text_atomic(self.repo / 'docs/plans/20261210-newer.md', PLAN)
+        sup.state['waiting'] = None
+        sup.handle_prompt(dict(ask))
+        self.assertEqual(sup.state['waiting']['review']['plan_file'], theirs)
 
     def test_a_backlog_item_keeps_the_readme_too(self):
         self.flow(MINE)
