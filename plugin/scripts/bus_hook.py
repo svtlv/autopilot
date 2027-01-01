@@ -62,7 +62,16 @@ def opened(outbox):
 
 
 def leave_mark(path, fd):
-    """Create the mark of the host. An entry that is there stays."""
+    """Create the mark of the host. An entry that is there stays.
+
+    Windows: an exclusive create follows a link with no target, so the look comes first."""
+    try:
+        os.lstat(path, dir_fd=fd)
+        return
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return
     try:
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd))
     except OSError:
