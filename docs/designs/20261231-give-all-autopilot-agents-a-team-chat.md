@@ -15,8 +15,8 @@
 | 1a | Keep notification secrets out of run log lines | none | done | `docs/plans/20261231-keep-notification-secrets-out-of-run-log-lines.md` | `feature/give-all-autopilot-agents-a-team-chat-1a-keep-notification-secrets-out-of-run-log` | [#61](https://github.com/svtlv/autopilot/pull/61) |
 | 2 | Tell two stories that they change one file | 1 | done | `docs/plans/20261231-tell-two-stories-that-they-change-one-file.md` | `feature/give-all-autopilot-agents-a-team-chat-2-tell-two-stories-that-they-change-one-fi` | [#63](https://github.com/svtlv/autopilot/pull/63) |
 | 3 | Let ralphex agents read and post | 1 | done | `docs/plans/20261231-let-ralphex-agents-read-and-post.md` | `feature/give-all-autopilot-agents-a-team-chat-3-let-ralphex-agents-read-and-post` | [#64](https://github.com/svtlv/autopilot/pull/64) |
-| 4 | Add decision models and side tasks | 2, 3 | blocked | — | — | — |
-| 5 | Show a message during a task | 2, 4 | blocked | — | — | — |
+| 4 | Add decision models and side tasks | 2, 3 | done | `docs/plans/20270101-add-decision-models-and-side-tasks.md` | `feature/give-all-autopilot-agents-a-team-chat-4-add-decision-models-and-side-tasks` | [#65](https://github.com/svtlv/autopilot/pull/65) |
+| 5 | Show a message during a task | 2, 4 | queued | — | — | — |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
