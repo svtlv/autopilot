@@ -95,6 +95,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Only a test acted as the chat. The owner does this check after the release of CLI 1.4.0.
 - [Restore the state of a lost session also when the new supervisor starts slowly](20270101-autopilot-resume-loses-state-after-a-slow-start.md) (P2).
   After 5 seconds, `AP resume` of a session with no flow marks the old session as ended, so its queued stop is lost.
+- [Take `--to=ADDRESS` as an address in `autopilot-bus say`](20270101-autopilot-bus-say-equals-form-of-to.md) (P3).
+  With the text on standard input, the command posts the option itself to the whole channel.
+- [Keep the files of another flow out of the live record of a SIMPLE story](20270101-autopilot-simple-story-lists-files-of-another-flow.md) (P3).
+  In a shared checkout, `who` can show these files, and the story can get a wrong overlap message.
 
 ## Later (`worth: later`)
 

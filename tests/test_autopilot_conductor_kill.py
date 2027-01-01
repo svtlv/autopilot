@@ -536,6 +536,8 @@ class EndKill(StoryCase):
         # a patch of `ciwait` does not reach a conductor process: its environment does
         patcher = mock.patch.dict(os.environ, {
             'AUTOPILOT_CI_POLL_S': str(self.POLL_S), 'AUTOPILOT_CI_NONE_S': '0',
+            # a lock of the killed conductor goes at once: its 60 s are all the time of a wait
+            'AUTOPILOT_LOCK_STALE': '1',
             'FAKE_CI_CALLS': str(self.calls_file), 'FAKE_CI_ANSWER': str(self.answer_file)})
         patcher.start()
         self.addCleanup(patcher.stop)
