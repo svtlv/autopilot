@@ -1,18 +1,14 @@
 """The supervisor's state, the runner process and the restart loop."""
 import os
-import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 
-from .. import common, decidelaunch, hostenv, loginwait, netwait, notify, resumematch, retry
-from ..patterns import (
-    CLAUDE_DOWN_RE, CODEX_DOWN_RE, ERROR_RE, EXIT_RE, FAILED_FOOTER_RE, FATAL_RE, STRONG_LIMIT_RE,
-    WARNING_HOLD_S)
+from .. import common, decidelaunch, notify, resumematch, retry
+from ..patterns import CLAUDE_DOWN_RE, CODEX_DOWN_RE, WARNING_HOLD_S
 from ..common import (
     append_jsonl, clean_line, command_kwargs, log_decision, now, PROGRESS_S, read_json,
     write_json)
@@ -23,9 +19,10 @@ from ..events import model_setup
 from ..flows import launch_problem
 from ..gate import config_paths
 from ..sessionlaunch import register_lock
-from ..sessions import ENDED, runner_of, write_shims
+from ..sessions import ENDED, runner_of
 from ..uncommitted import RESUME_LOST
 from ..watch import tail_run, WAIT_QUIET
+from .failure import READER_STUCK
 from .launch import LaunchMixin, ResumeBlocked
 from .prompts import describe_prompt
 from .restore import RestoreMixin
@@ -73,7 +70,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.failed_sends = set()  # (prompt id, qid) of answers whose write failed, logged once
         self.claim_read = None  # (prompt id, time): the last queue read of a prompt
         self.proc = None
-        self.run_tmp = None     # the temp folder of the runner: its shims and its state root
+        self.run_tmp = None     # the temp folder of the runner: its shims, state root and outbox
+        self.bus, self.bus_faults = None, set()  # bus.py: the served outbox, the reported problems
         self.secrets = set()    # notification secrets of all attempts, never saved (spawn)
         self.last_draft = None  # output offset of the draft whose copies were last written
         self.created_document = None  # result path that the runner reported in this attempt
@@ -111,6 +109,10 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.limit_over = False  # this supervisor stopped a runner that waited on a limit
         self.disk_looked = None  # the refusal for which reset_ahead read the disk
         self.hang = None  # the agent that this attempt ended (hang.py)
+        # the output reader (failure.py): its thread, when its output ended, and the errors
+        self.reading = self.output_ended = None
+        self.scan_lock = threading.Lock()  # a line scan and the start of an attempt (scan.py)
+        self.lost_readers = {}  # {attempt: error text}
         try:
             self.setup = model_setup(self.meta['repo'], self.meta.get('cli_args'),
                                      self.meta.get('executor'), self.meta.get('mode'))
@@ -169,30 +171,6 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
             self.state['events'] = (self.state['events'] + [ev])[-40:]
             self.save()
 
-    def runner_env(self):
-        """The environment of the runner: no host session variable, and no path of the real
-        state folder or session, so no command of a task can reach them by a variable.
-
-        AUTOPILOT_STATE_DIR names a throwaway folder (unset would give the live default). The
-        shims are beside it and are written again for each attempt.
-        """
-        env = hostenv.clean_env()
-        if self.run_tmp is None:
-            self.run_tmp = Path(tempfile.mkdtemp(prefix='autopilot-run-'))
-        bindir = write_shims(self.sdir, self.run_tmp / 'bin')
-        env['PATH'] = str(bindir) + os.pathsep + env.get('PATH', '')
-        env['AUTOPILOT_STATE_DIR'] = str(common.make_dirs(self.run_tmp / 'state'))
-        # a driver command of a task never reads or writes the mirror of a real repository
-        env['AUTOPILOT_MIRROR_FENCE'] = str(self.run_tmp)
-        env.pop('AUTOPILOT_SESSION', None)
-        return env
-
-    def remove_runner_folder(self):
-        """Remove the temp folder that runner_env made: the last step of the supervisor."""
-        if self.run_tmp is not None:
-            shutil.rmtree(self.run_tmp, ignore_errors=True)
-            self.run_tmp = None
-
     def spawn(self):
         # no host session variable reaches the runner or its nested claude/codex children
         env = self.runner_env()
@@ -235,8 +213,10 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.state.update(child_pid=self.proc.pid, spawning=False)
         # saved at once: a kill from here on leaves a recorded runner that a resume can stop
         self.save()
-        threading.Thread(target=self.reader, args=(notify.LogFilter(self.secrets),),
-                         daemon=True).start()
+        self.output_ended = None
+        self.reading = threading.Thread(target=self.reader, daemon=True,
+                                        args=(notify.LogFilter(self.secrets),))
+        self.reading.start()
 
     def break_external_review(self):
         """End the running external review: SIGQUIT is the runner's manual break.
@@ -290,9 +270,9 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.kill_child()
 
     def attempt(self):
-        with self.state_lock:  # read_line counts only the lines of the current attempt
-            self.state['attempt'] += 1
-            self.scanned_lines = 0
+        if not self.next_attempt():  # no new runner: a reader failure, so the run tries later
+            self.lost_readers[self.state['attempt']] = READER_STUCK
+            return 1
         with self.lock:
             self.buf, self.consumed, self.two_lines = '', 0, False
         # a prompt of the previous process is gone with it: never answer it into the new one
@@ -327,6 +307,10 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
             if self.switching:  # the runner stops: no prompt, no answer and no wake line of it
                 time.sleep(0.2)
                 continue
+            if self.reader_gone():  # no prompt, no limit and no end of a task can come
+                self.kill_child()
+                time.sleep(0.2)
+                continue
             prompt = self.detect_prompt()
             if prompt:
                 self.handle_prompt(prompt)
@@ -343,7 +327,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                 self.check_wake()
                 self.record_router_pids()
             time.sleep(0.2)
-        time.sleep(0.3)  # let the reader drain
+        self.drain_reader()
         if self.check_loss(force=True, ended=self.proc.returncode == 0):
             return self.proc.returncode
         self.check_overlap(force=True)  # the last files; first, so track_progress reads them no more
@@ -353,37 +337,6 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.announce_step(timed_out=True)
         self.step = None
         return self.proc.returncode
-
-    def classify(self):
-        with self.lock:
-            lines = [clean_line(l) for l in self.buf.splitlines()[-80:]]
-        lines = [l for l in lines if l]
-        failed = next((l for l in reversed(lines) if FAILED_FOOTER_RE.match(l)), None)
-        err = failed or next((l for l in reversed(lines) if ERROR_RE.search(l)), None) \
-            or next((l for l in reversed(lines) if EXIT_RE.search(l)), None)
-        err = err or (lines[-1] if lines else 'exited without output')
-        text = '\n'.join(lines[-30:])
-        # before `fatal`, which has "authentication": a login that stopped working pauses the
-        # run. The error is fixed text: the lines of the runner can hold an account name
-        section = self.state.get('section')
-        # in an external review each step that is not Claude's is the reviewer's
-        reviewer = self.state.get('phase') == 'external review' \
-            and not (section or '').startswith('claude')
-        self.refused_login = loginwait.failed_tool(
-            lines, 'codex' if reviewer or self.codex_step(section) else 'claude')
-        if self.refused_login:
-            return 'login', f'the {self.refused_login} login does not work'
-        self.cut_off = netwait.failed_tool(lines)
-        if self.cut_off:
-            return 'network', netwait.error_text(self.cut_off)
-        if FATAL_RE.search(text):
-            return 'fatal', err
-        # a runner that failed before it came to a restored limit did not fail because of it
-        kept, self.limit_kept = self.limit_kept, False
-        if (self.state.get('limit') and not kept) or STRONG_LIMIT_RE.search(text):
-            limit_line = (self.state.get('limit') or {}).get('message')
-            return 'limit', limit_line or err
-        return 'transient', err
 
     def run(self):
         self.save()
@@ -441,7 +394,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                 if self.wait_out_limit(err):
                     continue
                 return
-            if rc == 0:
+            lost_reader = self.lost_reader()  # exit code 0 is no proof with it
+            if rc == 0 and not lost_reader:
                 self.clean_draft(self.created_document)
                 self.state['status'] = 'done'
                 self.state['waiting'] = None
@@ -458,12 +412,13 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                 if self.wait_out_network(self.cut_off):
                     continue
                 return
-            if category in ('fatal', 'transient') and self.exit_after_hang():
+            if category in ('fatal', 'transient') and not lost_reader \
+                    and self.exit_after_hang():
                 if self.go_on_after_hang(rc):
                     continue
                 return
-            with self.lock:
-                recent = '\n'.join(self.buf.splitlines()[-60:])
+            with self.lock:  # the lines before a lost reader say nothing about a tool
+                recent = '' if lost_reader else '\n'.join(self.buf.splitlines()[-60:])
             # a login error names its tool: the one of Claude never skips the review
             codex_down = self.refused_login == 'codex' if self.refused_login \
                 else CODEX_DOWN_RE.search(recent)
@@ -551,11 +506,6 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                        restart=used + 1, max_restarts=max_restarts)
             if not self.sleep_interruptible(delay):
                 return
-
-    def tries_used(self):
-        """The restarts that count for the limit of the session: a check of a usage limit whose
-        reset is not known uses none."""
-        return len([r for r in self.state['restarts'] if r['category'] != 'limit'])
 
     def sleep_interruptible(self, delay):
         """Sleep while serving the inbox; False when a stop or an account switch arrived. Each

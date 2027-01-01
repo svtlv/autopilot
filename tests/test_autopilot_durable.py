@@ -699,6 +699,8 @@ ALLOWED_RAW_WRITES = {
     ('ini.py', 'write_config'): 'a config file',
     ('jobs.py', 'spawn'): 'supervisor.log: the output stream of the child',
     ('layout.py', 'create_layout'): 'the docs folders of the repository',
+    ('outbox.py', '__init__'): 'the outbox in the temporary folder of a run: an agent can change it, so '
+                               'each folder is made with no link follow',
     ('place.py', 'copy_into_worktree'): 'the moved files in a new worktree (Git tracks them)',
     ('proberesume.py', 'copy_router_config'): 'a temporary folder of the probe',
     ('qnudge.py', 'launch'): 'the output stream of the nudge process',

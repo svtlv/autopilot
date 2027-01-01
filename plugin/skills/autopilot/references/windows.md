@@ -49,6 +49,13 @@ so such text in a planner question can look changed in `waiting.question`.
 Options and answers travel through stdin and files and stay exact. Batch invocation follows
 [Python's subprocess guidance](https://docs.python.org/3/library/subprocess.html#security-considerations).
 
+For the team chat (CLI 1.5.0), the supervisor also installs `autopilot-bus.cmd`
+(CRLF) for cmd and PowerShell, and `autopilot-bus` (a POSIX shell file, LF) for
+Git Bash. `autopilot-bus.cmd` takes a text from standard input only, because
+`cmd.exe` changes a `%` or a `"` in an argument. The owner posts a message from
+cmd, PowerShell or Windows Terminal: a window of Git Bash can show no terminal
+to Python ("The Agents on the Bus" in `driver.md`).
+
 ## Stop, Review Skip and Recovery
 
 The runner starts with `CREATE_NO_WINDOW`, so no console window opens

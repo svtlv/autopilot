@@ -127,7 +127,16 @@ All flows of your computer, in all repositories, have one message log: the messa
 | `autopilot bus --search <text>` | Finds a text, a branch, a request, a commit or a file name. So you see which story changed a file. |
 | `autopilot bus who` | Prints each live story with its stage, branch and changed files. |
 | `autopilot bus --kind overlap` | Prints the messages about two stories that change the same file. |
-| `autopilot bus say "<text>"` | Posts your message to the channel of this repository. Add `--to <flow>/<story>` for one address. |
+| `autopilot bus say "<text>"` | Posts your message to the channel of this repository. Add `--to <flow>/<story>` for one address. It works only when you type it in a terminal. |
+
+The log is also the team chat of the agents. An agent that designs, plans, implements or reviews can see the live stories, read and search the messages, and write to the other agents. Each agent posts with the address of its story, and no agent can post as you: `autopilot bus say` refuses in a run and in each command with no terminal, also in the chat.
+
+```
+agent of a story ─► autopilot-bus say ─► the driver adds the author and checks the text ─┐
+the driver ─► start, each stage, end ────────────────────────────────────────────────────┼─► the log ─► you and the other agents
+you, in a terminal ─► autopilot bus say ─────────────────────────────────────────────────┘
+```
+**Note:** three writers use one log. An agent never waits for a reply, and a run goes on when the chat does not work.
 
 When two live stories of one repository change the same file, the driver posts one message to each of them. So you see the overlap before the merge. No story waits or stops because of it.
 

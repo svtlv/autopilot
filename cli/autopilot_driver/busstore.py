@@ -13,7 +13,8 @@ and repairs no message. A live record goes when its story ends.
 - Only the user can read the files: the driver makes its folders with mode 0700 and each file with
   mode 0600, also in a folder that other users can read.
 - `post` adds one message (`FIELDS`; a kind of the driver also has the fields of `DRIVER_FIELDS`). A
-  `key` that the log holds already posts nothing, so a caller can post again after a kill.
+  `key` that the log holds already posts nothing, so a caller can post again after a kill. A `check`
+  can refuse a post: it runs under the lock, so two posts at the same time cannot both pass one limit.
 - `secret_class` is the filter. It refuses a message (`SecretRefused`, with the class of the secret
   only). In a fact, in an overlap message and in a live record, it writes `[hidden]` for the field or
   the file name. A text that names files takes them from `safe_names`: else one secret name hides all
@@ -123,15 +124,20 @@ def _secret(text, known):
     return None
 
 
-def secret_class(text, repo=None):
+def _known(repo, configs):
+    """The secret values of the runner configs of the user and of repo, and of the files configs."""
+    return decidejob.known_secrets(repo) + decidejob.secrets_of(configs)
+
+
+def secret_class(text, repo=None, configs=()):
     """The fixed class of the first secret in text, else None.
 
     The classes of `decidejob.secret_in` (a secret argument, a line that sets a secret key, a known
-    secret value of the runner configs of the user and of repo), `secret-login` (a URL with a login)
+    secret value of `_known`), `secret-login` (a URL with a login)
     and `secret-assign` (`secret_key=value` inside a line). A bare key name is no secret, and no
     `name: value` inside a line: it is prose (`the token: see docs`).
     """
-    return _secret(text, decidejob.known_secrets(repo))
+    return _secret(text, _known(repo, configs))
 
 
 def _shown(names, known):
@@ -153,16 +159,21 @@ def _hide(record, known):
         record['files'] = dict(zip(shown, files.values())) if isinstance(files, dict) else shown
 
 
+def hide(record, repo=None, configs=()):
+    """`_hide` for a record that a caller shows and does not store. repo, configs: as for `post`."""
+    _hide(record, _known(repo, configs))
+
+
 def _encodable(value):
     """The JSON value with a `?` for each character that UTF-8 cannot hold: an argument of a command
     and a file name can have any bytes."""
     return json.loads(json.dumps(value, ensure_ascii=False).encode('utf-8', 'replace'))
 
 
-def safe_names(names, repo=None):
+def safe_names(names, repo=None, configs=()):
     """The file names in their order, as the bus stores them: HIDDEN for one with a secret. A raw name
-    and a name of a live record then compare as equal."""
-    return _shown(_encodable(list(names)), decidejob.known_secrets(repo))
+    and a name of a live record then compare as equal. repo, configs: as for `post`."""
+    return _shown(_encodable(list(names)), _known(repo, configs))
 
 
 # The log
@@ -260,17 +271,19 @@ def _ready_month(path):
         raise OSError(f'{path} is not a regular file')
 
 
-def post(message, key=None, repo=None):
+def post(message, key=None, repo=None, check=None, configs=()):
     """Append message to the log of this month; the stored message.
 
     message: a dict with FIELDS, and with the DRIVER_FIELDS of its kind; a missing field is null. key:
     None comes back, and nothing is written, when a message of this month or of the month before has
-    the same one. repo: the repository whose runner config also names secrets. Raises SecretRefused
-    (not for a kind of DRIVER_FIELDS) and OSError.
+    the same one. repo: the repository whose runner config also names secrets. configs: more runner
+    config files that name secrets. check(messages, t) gets the messages of these two months and the
+    time of the post, and it raises to refuse the post. Raises SecretRefused (not for a kind of
+    DRIVER_FIELDS) and OSError.
     """
     kind = message.get('kind')
     body = _encodable({name: message.get(name) for name in FIELDS + DRIVER_FIELDS.get(kind, ())})
-    known = decidejob.known_secrets(repo)
+    known = _known(repo, configs)
     if kind in DRIVER_FIELDS:
         _hide(body, known)
     elif found := _secret(body['text'] or '', known):
@@ -279,15 +292,18 @@ def post(message, key=None, repo=None):
     with common.file_lock(path / LOCK, wait=LOCK_WAIT_S):
         t = common.now()  # with the lock held, so the times of the log go up
         this, before = _month_names(t)
-        if key and any(old.get('key') == key for name in (before, this)
-                       for old in _read_month(path / name)[0]):
+        old = [message for name in (before, this) for message in _read_month(path / name)[0]] \
+            if key or check else ()
+        if key and any(message.get('key') == key for message in old):
             return None
+        if check:
+            check(old, t)
         stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(t))
         record = {'id': f'm-{stamp}-{secrets.token_hex(3)}', 't': round(t, 3), **body}
         if key:
             record['key'] = key
         _ready_month(path / this)
-        common.append_jsonl(path / this, record, cut=False)
+        common.append_jsonl(path / this, record, cut=False, wait=LOCK_WAIT_S)
     return record
 
 
@@ -300,12 +316,12 @@ def _live_path(flow, story):
     return folder() / LIVE / f'{flow}.{story}.json'
 
 
-def write_live(record, repo=None):
+def write_live(record, repo=None, configs=()):
     """Write the live record of the story `story` of the flow `flow` (two keys of record). Its
     `files` is {name: the time when the driver first saw the change}."""
     record = _encodable(record)
     path = _live_path(record['flow'], record['story'])
-    _hide(record, decidejob.known_secrets(repo))
+    _hide(record, _known(repo, configs))
     _make_folder()
     common.atomic_write(path, json.dumps(record, ensure_ascii=False), opener=_private)
 

@@ -43,9 +43,9 @@ Rules:
     seen    how many trail entries are posted      place   where the story worked (`Story.place`)
     stage   the last posted stage                  fault   {t, text}: the last problem of the bus
 
-Layer: it imports `busoverlap`, `busstore`, `common`, `conductrec`, `flowdone`, `flows`, `gitpath`,
-`layout`, `place`, `simplestory` and `worktree`. `buscli`, `cli`, `conductor` and
-`supervisor/progress.py` import it.
+Layer: it imports `busoverlap`, `busstore`, `common`, `conductrec`, `epicstory`, `flowdone`,
+`flows`, `gate`, `gitpath`, `guard`, `layout`, `place`, `simplestory` and `worktree`. `busagent`,
+`buscli`, `busview`, `cli`, `conductor` and `supervisor/progress.py` import it.
 """
 import contextlib
 import os
@@ -56,8 +56,8 @@ import tempfile
 from typing import NamedTuple, Optional
 
 from . import (
-    busoverlap, busstore, common, conductrec, flowdone, flows, gitpath, layout, place, simplestory,
-    worktree)
+    busoverlap, busstore, common, conductrec, epicstory, flowdone, flows, gate, gitpath, guard,
+    layout, place, simplestory, worktree)
 
 MARKS = 'bus.json'
 LOCK = 'bus.lock'  # in the flow folder: one process at a time posts the facts of a flow
@@ -306,14 +306,32 @@ def _work(info, record, story):
             'commit': (published.get('proof') or {}).get('head'), 'request': published.get('pr')}
 
 
+def config_files(flow, info):
+    """The runner config files that can name a secret of a flow: of its repository, of each work
+    folder of its record and of each session, also with `--config-dir`. A story branch can have its
+    own config. info: flow.json, or None. A removed folder gives no file."""
+    info = info or {}
+    runs = [(folder, ()) for folder in (
+        info.get('repo'), (info.get('run') or {}).get('path'), epicstory.worktree_of(info),
+        *(step.get('worktree') for step in (info.get('steps') or {}).values()))]
+    for sid, meta in guard.session_metas().items():
+        if meta.get('flow') == flow:
+            state = common.read_dict(common.state_root() / 'sessions' / sid / 'state.json')
+            runs += [(folder, meta.get('cli_args') or ())
+                     for folder in (meta.get('repo'), state.get('resumed_in'))]
+    return {path for folder, args in runs if folder for path in gate.config_paths(folder, args)}
+
+
 def ending(flow, sid):
     """{result, branch, request} of a story that ended, as the records say it. None for a live story
-    and for an id that is no story."""
+    and for an id that is no story. A value that holds a secret is hidden, as in the log."""
     info, record, story = find(flow, sid)
     if story is None or story.result is None:
         return None
     work = _work(info, record, story)
-    return {'result': story.result, 'branch': work['branch'], 'request': work['request']}
+    ended = {'result': story.result, 'branch': work['branch'], 'request': work['request']}
+    busstore.hide(ended, info.get('repo'), config_files(flow, info))
+    return ended
 
 
 def _live_record(info, story, work, old, started):
@@ -333,7 +351,7 @@ def _live_record(info, story, work, old, started):
                      or worktree.file_state(Path(folder) / name)
                      != worktree.file_state(Path(info['repo']) / name)]
         # the old record has the names as the bus stores them: `[hidden]` for one with a secret
-        stored = busstore.safe_names(names, info.get('repo'))
+        stored = busstore.safe_names(names, info.get('repo'), config_files(info['flow'], info))
         seen = {name: seen.get(old_name, t) for name, old_name in zip(names, stored)}
     head = _git(folder, 'rev-parse', '--verify', '-q', 'HEAD') if there else None
     here = _git(folder, 'symbolic-ref', '--short', '-q', 'HEAD') \
@@ -407,15 +425,17 @@ def _settled(flow, sid):
 
 def _look(info, record, story, started=None):
     """Read the files of the story, and write its live record when it is live. The caller holds LOCK.
-    (`_work`, the live record before or {}, the new one, True when Git gave the files)."""
+    (`_work`, the live record before or {}, the new one, `config_files`, True when Git gave the
+    files)."""
     flow = info['flow']
     old = next((live for live in busstore.live()
                 if (live['flow'], live['story']) == (flow, story.id)), {})
     work = _work(info, record, story)
     live, read = _live_record(info, story, work, old, started)
+    configs = config_files(flow, info)
     if story.result is None:
-        busstore.write_live(live, info.get('repo'))
-    return work, old, live, read
+        busstore.write_live(live, info.get('repo'), configs)
+    return work, old, live, configs, read
 
 
 def _post(info, record, marks, story, facts):
@@ -424,7 +444,7 @@ def _post(info, record, marks, story, facts):
     live record of a live story has the files of now."""
     flow, repo, title = info['flow'], info.get('repo'), _title(info, story)
     starts = any(fact.fact == START for fact in facts)
-    work, old, live, read = _look(info, record, story, common.now() if starts else None)
+    work, old, live, configs, read = _look(info, record, story, common.now() if starts else None)
     for fact in facts:
         text = TEXTS[fact.fact].format(fact.value)
         ends = fact.fact == END
@@ -435,7 +455,7 @@ def _post(info, record, marks, story, facts):
             'result': fact.value if ends else None, 'branch': live['branch'],
             'request': live['request'],
             **(_end_fields(info, work, live, old) if ends else {}),
-        }, key=f'{flow}/{story.id}/{fact.key}', repo=repo)
+        }, key=f'{flow}/{story.id}/{fact.key}', repo=repo, configs=configs)
         common.crash_point('bus.posted')
         if ends and story.result:
             busstore.remove_live(flow, story.id)

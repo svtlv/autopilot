@@ -66,7 +66,7 @@ def cmd_publish_flow(args):
 
 def build_parser(description=None):
     """The parser of every command; description is the help text of autopilot.py."""
-    p = argparse.ArgumentParser(prog='autopilot', description=description,
+    p = argparse.ArgumentParser(prog='autopilot', description=description, allow_abbrev=False,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--version', action='version',
                    version=f'autopilot {resources.cli_version() or "unknown"}',
@@ -572,7 +572,7 @@ def build_parser(description=None):
     s = sub.add_parser('_report_end')
     s.add_argument('flow')
     s.set_defaults(fn=cmd_report_end)
-    s = sub.add_parser('_shim')
+    s = sub.add_parser('_shim')  # its text can be `--=x`: so `allow_abbrev` is False above
     s.add_argument('name')
     s.add_argument('sdir')
     s.add_argument('rest', nargs=argparse.REMAINDER)

@@ -52,7 +52,7 @@ SCRIPT_USES = {
     ('qnudge', 'launch'): 'the detached nudge of a question',
     ('qnudge', 'launch_timer'): 'the detached nudge of a timer',
     ('reportline', 'end_stop'): 'the child `AP flow status` of the watchdog that ends a stop with no chat',
-    ('sessions', 'write_shims'): 'the fzf and editor shims run the entry file with this Python',
+    ('sessions', 'write_shims'): 'the shims of a run start the entry file with this Python',
     ('sessionlaunch', 'start_job'): 'the detached supervisor of a session',
     ('watchdog', 'child'): 'one child command of the watchdog',
     ('watchdogjob', 'own_job'): 'the job record names the Python and the entry file',

@@ -2,6 +2,7 @@
 import argparse
 import ast
 import contextlib
+import functools
 import io
 import inspect
 import json
@@ -26,6 +27,7 @@ from autopilot_driver import hostenv, supervisor  # noqa: E402
 from autopilot_driver.cli import build_parser  # noqa: E402
 
 SKILLS = ROOT / 'plugin/skills'
+DRIVER_REFERENCE = SKILLS / 'autopilot/references/driver.md'
 
 MAX_MODULE_LINES = 600
 MAX_ENTRY_LINES = 40
@@ -43,12 +45,17 @@ STANDARD_MODULES = frozenset((
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
 SUPERVISOR_METHODS = {
-    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'runner_env',
-             'remove_runner_folder', 'spawn', 'break_external_review', 'kill_child',
-             'safe_point', 'attempt', 'classify', 'run', 'tries_used', 'sleep_interruptible'],
+    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'spawn',
+             'break_external_review', 'kill_child', 'safe_point', 'attempt', 'run',
+             'sleep_interruptible'],
+    'bus': ['runner_env', 'remove_runner_folder', 'open_bus', 'serve_bus', 'close_bus', 'bus_note',
+            'bus_fault', 'bus_pass', 'save_read_marks', 'answer_requests', 'bus_answer',
+            'refresh_bus', 'write_new', 'take_back_new'],
+    'failure': ['note_lost_reader', 'lost_reader', 'reader_gone', 'drain_reader', 'classify',
+                'tries_used'],
     'launch': ['worktree_mode', 'run_branch', 'launch'],
-    'scan': ['reader', 'take_output', 'read_line', 'scan_line', 'hold_or_join_warning', 'flush_warning',
-             'post_warning',
+    'scan': ['reader', 'read_output', 'take_output', 'read_line', 'next_attempt', 'scan_line',
+             'hold_or_join_warning', 'flush_warning', 'post_warning',
              'scan_review', 'scan_design', 'take_epic_file', 'scan_epic_problems',
              'scan_draft_problems',
              'scan_model', 'codex_step', 'router_log',
@@ -189,6 +196,24 @@ class DriverLayout(unittest.TestCase):
         self.assertLess({'common', 'supervisor.prompts', 'supervisor.restore'},
                         imports['supervisor.core'])
         self.assertIsNone(import_cycle(imports))
+
+    def test_the_code_layout_of_the_reference_shows_each_module_above_its_imports(self):
+        text = DRIVER_REFERENCE.read_text(encoding='utf-8').split('\n## Code Layout\n')[1]
+        modules = {path.relative_to(PACKAGE).with_suffix('').as_posix() for path in package_modules()}
+        rows = re.findall(r'^\| `([\w/]+)\.py` \|', text, re.M)
+        self.assertEqual(sorted(rows), sorted(modules - {'__init__'}))  # one row for each module
+        diagram = text.split('entry file\n')[1].split('```')[0]
+        lines = [re.findall(r'\w+', line) for line in diagram.splitlines()]
+        level = {name: n for n, names in enumerate(lines) for name in names}
+        self.assertEqual(sum(map(len, lines)), len(level))  # no module is there two times
+        uses = {}  # the diagram shows the supervisor as one module
+        for name, used in file_imports().items():
+            uses.setdefault(name.split('.')[0], set()).update(use.split('.')[0] for use in used)
+        del uses['']
+        self.assertEqual(set(level), set(uses))
+        wrong = [f'{name} imports {use}' for name, used in uses.items()
+                 for use in used - {name, ''} if level[use] <= level[name]]
+        self.assertEqual(sorted(wrong), [])
 
     def test_the_finder_of_import_cycles(self):
         init = 'sub/__init__.py'
@@ -389,6 +414,7 @@ def help_texts(parser, name):
                 yield from help_texts(child, f'{name} {sub}')
 
 
+@functools.lru_cache(maxsize=1)  # two tests read the whole package
 def file_imports(package=PACKAGE):
     """{file: the files of the package that it imports}, also inside a function. The name of a file
     is its path with dots: `supervisor.core`, `supervisor` (its __init__.py) and '' (the package)."""

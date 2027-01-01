@@ -4,6 +4,7 @@ The repository text is untrusted, so a `git` file of the checkout never starts. 
 repository with this program (`git_root`, `git_common_dir`). It reads the file system only.
 """
 import os
+import stat
 from pathlib import Path
 
 WINDOWS = os.name == 'nt'
@@ -28,6 +29,13 @@ def inside(path, folder):
         if parent == path:
             return False
         path = parent
+
+
+def real_folder(path):
+    """True for a folder that is no link and no junction."""
+    found = os.lstat(path)
+    reparse = getattr(found, 'st_file_attributes', 0) & 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
+    return stat.S_ISDIR(found.st_mode) and not reparse
 
 
 def same(first, second):

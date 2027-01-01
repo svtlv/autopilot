@@ -232,13 +232,13 @@ def _repair_tail(path, cut=True):
         fsync_file(fh)
 
 
-def append_jsonl(path, obj, cut=True):
-    """Append obj as one line of a JSON-lines log, durably, under the log's lock (<log>.lock): a torn
-    last line is cut first, so no bad line stays in the middle; cut=False only ends that line."""
+def append_jsonl(path, obj, cut=True, wait=None):
+    """Append obj as one line of a JSON-lines log, durably, under the log's lock (<log>.lock, wait: see
+    `file_lock`). A torn last line is cut first, so none stays in the middle; cut=False only ends it."""
     path = Path(path)
     make_dirs(path.parent)
     line = (json.dumps(obj, ensure_ascii=False) + '\n').encode('utf-8')
-    with file_lock(path.with_name(path.name + '.lock')):
+    with file_lock(path.with_name(path.name + '.lock'), wait=wait):
         _repair_tail(path, cut)
         with open(path, 'ab') as fh:
             fh.write(line)

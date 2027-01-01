@@ -54,7 +54,8 @@ CASK = 'Casks/autopilot.rb'
 # the fixed variables of `smoke_env` (see "Autopilot Test Isolation" of AGENTS.md)
 SMOKE_FIXED = {'AUTOPILOT_WATCHDOG': 'off', 'AUTOPILOT_NET_CHECK': 'on', 'AUTOPILOT_WAKE': 'off',
                'PYTHONUTF8': '1'}
-SMOKE_REMOVED = ('CLAUDE_CONFIG_DIR', 'AUTOPILOT_SESSION', 'AUTOPILOT_DRIVER_DIR', 'PYTHONPATH')
+SMOKE_REMOVED = ('CLAUDE_CONFIG_DIR', 'AUTOPILOT_SESSION', 'AUTOPILOT_AGENT', 'AUTOPILOT_BUS_DIR',
+                 'AUTOPILOT_DRIVER_DIR', 'PYTHONPATH')
 
 
 class ReleaseError(Exception):

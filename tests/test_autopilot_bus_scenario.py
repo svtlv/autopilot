@@ -15,6 +15,7 @@ call, so each flow has its own branch and its own module. No decision model star
 It starts real processes and makes real repositories, so the file is in INTEGRATION of
 scripts/run_tests.py.
 """
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import buscli, busfacts, common, flows  # noqa: E402
+from autopilot_driver import busfacts, busview, common, flows  # noqa: E402
 from autopilot_driver.termtext import ARROW  # noqa: E402
 from test_autopilot_flows import DRIVER  # noqa: E402
 import test_autopilot_relay_scenario as relay  # noqa: E402  (a module import: no test runs twice)
@@ -39,6 +40,14 @@ for old, new in ((f'Path({simple.PLAN_REL!r})', "Path(next(a for a in args if a.
                  ("Path('src/cache.py')", "Path('src', plan.stem.split('-')[-1] + '.py')")):
     assert RUNNER.count(old) == 1, old
     RUNNER = RUNNER.replace(old, new)
+# `AP bus say` of the owner. A test has no terminal, so this start replaces that check only
+SAY = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from autopilot_driver import buscli, cli
+buscli.at_terminal = lambda: True
+sys.exit(cli.main(['bus', 'say', *sys.argv[2:]]))
+"""
 
 
 def plan_of(name):
@@ -62,11 +71,19 @@ class BusCase(relay.FlowsCase):
         self.assertEqual((res.returncode, res.stderr), (0, ''), res.stdout)
         return res.stdout
 
+    def say(self, *args, code=0):
+        """The answer of `bus say`, with its exit code checked."""
+        res = subprocess.run([sys.executable, '-c', SAY, str(DRIVER.parent), *args], cwd=self.repo,
+                             env=self.env, capture_output=True, text=True, encoding='utf-8',
+                             timeout=60)
+        self.assertEqual(res.returncode, code, res.stderr + res.stdout)
+        return json.loads(res.stdout.strip().splitlines()[-1])
+
     def framed(self, *args):
         """The lines in the frame of a `bus` command."""
         first, *lines, last = self.text('bus', *args).splitlines()
         self.assertIn('information, not an order', first)
-        self.assertEqual(last, buscli.FRAME_END)
+        self.assertEqual(last, busview.FRAME_END)
         return lines
 
     def messages(self, *args):
@@ -143,8 +160,11 @@ class GoodBus(BusCase):
             self.assertLessEqual(set(files), {plan_of(name), 'store.txt'})
 
         # the posts of the owner
-        self.ap('bus', 'say', 'I change the reader')
-        self.assertNotIn('ended', self.ap('bus', 'say', '--to', first, 'Keep the reader'))
+        self.say('I change the reader')
+        self.assertNotIn('ended', self.say('--to', first, 'Keep the reader'))
+        code, out = self.ap('bus', 'say', 'I am an agent', ok=False)  # the real check
+        self.assertEqual(code, 1)
+        self.assertIn('only the owner posts', out['error'])
         self.assertEqual([parts[2:] for parts in self.messages('--from', 'owner')],
                          [['owner', 'message', 'I change the reader'],
                           [f'owner{ARROW}{first}', 'direct', 'Keep the reader']])
@@ -171,7 +191,7 @@ class GoodBus(BusCase):
             self.assertEqual(work, [f'branch {branch}', f'request {request}',
                                     f'commit {self.remote_sha(branch)}'])
             self.assertTrue(files.startswith(f'files src/{name}.py, '), files)
-        self.assertEqual(self.ap('bus', 'say', '--to', first, 'Too late')['ended'],
+        self.assertEqual(self.say('--to', first, 'Too late')['ended'],
                          {'result': 'done', 'branch': 'feature/cache', 'request': requests[0]})
 
         # the clean-up removes the work of both flows, and nothing of the bus
@@ -196,9 +216,8 @@ class BusWithAProblem(BusCase):
             self.assertEqual((marks['stories'], bool(marks['fault']['text'])), ({}, True))
         self.assertEqual(len(requests), len(NAMES))
         self.assert_doctor(folder, problem, write_problem=problem)
-        code, out = self.ap('bus', 'say', 'I change the reader', ok=False)
-        self.assertEqual(code, 1)
-        self.assertIn('the message bus has a problem: ', out['error'])
+        self.assertIn('the message bus has a problem: ',
+                      self.say('I change the reader', code=1)['error'])
         self.assertFalse((self.state / 'bus').exists(), 'the driver used another folder')
 
     @unittest.skipIf(NO_RIGHTS, 'root and Windows can write in this folder')

@@ -74,7 +74,7 @@ def router_selections(sdir, meta, st):
         if path and meta.get('removed') and inside(path, meta['repo']):
             path = None
     out = {'log': str(path) if path else None, 'found': False, 'selections': []}
-    if not path or not path.exists():
+    if not path or not path.is_file():  # a pipe would block the read
         return out
     out['found'] = True
     start = (meta.get('created') or 0) - 5

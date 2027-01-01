@@ -4,6 +4,7 @@ import codecs
 import json
 import os
 import re
+import stat
 import time
 
 from ..patterns import (
@@ -18,24 +19,39 @@ from ..events import DESIGN_MODES, fallback_values, selection_model
 from ..layout import repo_relative
 from .. import routerlog, sessioncarry
 
+SCAN_WAIT_S = 60  # for the line that a reader scans: a stop of the runner inside it takes 30 s
+
+
+def _no_wait(path, flags):
+    """An `open` that does not wait for the writer of a pipe."""
+    return os.open(path, flags | getattr(os, 'O_NONBLOCK', 0))
+
 
 class ScanMixin:
     """The output reader and the line scanners that turn runner lines into state and events."""
 
     def reader(self, log_filter):
-        """Read the output of one runner. log_filter is the `notify.LogFilter` of this thread:
-        the log, buf and the scanners get only its text."""
-        fd = self.proc.stdout.fileno()
+        """The thread that reads the output of one runner. Nobody else sees an error that ends it,
+        so it records the error for its attempt (failure.py)."""
         attempt = self.state['attempt']  # a late line of an old runner counts for no new attempt
+        try:
+            self.read_output(log_filter, attempt)
+        except BaseException as exc:  # also a SystemExit of a helper
+            self.note_lost_reader(attempt, exc)
+
+    def read_output(self, log_filter, attempt):
+        """Read the output to its end. log_filter is the `notify.LogFilter` of this thread: the
+        log, buf and the scanners get only its text. A read error raises after the last text."""
+        out, error = self.proc.stdout, None  # `out` stays open here: a new runner gets no old fd
         # a read can end inside a character; a bad byte becomes U+FFFD and holds nothing back
         decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
         partial = ''  # an unfinished line: a pipe read can end anywhere
         chunk = True
         while chunk:
             try:
-                chunk = os.read(fd, 4096)
-            except OSError:
-                chunk = b''
+                chunk = os.read(out.fileno(), 4096)
+            except OSError as exc:
+                chunk, error = b'', exc
             # at the end of the output, the filter also gives the text that it held back
             text = log_filter.feed(decoder.decode(chunk, final=not chunk), final=not chunk)
             if not text:
@@ -47,7 +63,11 @@ class ScanMixin:
                 self.read_line(line, attempt)
         if partial:
             self.read_line(partial, attempt)
-        self.flush_warning()  # the output ended: a held warning has no reason coming
+        with self.scan_lock:
+            if attempt == self.state['attempt']:  # a held warning of a newer runner is not ours
+                self.flush_warning()  # the output ended: a held warning has no reason coming
+        if error:
+            raise error
 
     def take_output(self, text, attempt):
         """Write the output of the reader of `attempt` to the log, and to buf for its attempt only.
@@ -66,17 +86,33 @@ class ScanMixin:
     def read_line(self, line, attempt=None):
         """One output line: scan it with the wrap flag, then keep it as the previous line.
 
-        `attempt` is the attempt of the reader: a line of an earlier attempt is not counted in
-        `scanned_lines`, which attempt() set to 0 for the new runner.
+        `attempt` is the attempt of the reader. A line of an earlier attempt is in the log only: it
+        comes from a process that an old runner left behind, and it tells nothing about the new one.
         """
-        raw = TS_RE.sub('', line)
-        stamped = TS_RE.match(line) is not None
-        continued = stamped and continues_wrapped(self.prev_raw, raw, wrap_width(self.columns))
-        self.prev_raw = raw if stamped else None
-        self.scan_line(clean_line(line), raw, continued)
-        with self.state_lock:  # detect_prompt reads it: the lines up to here are scanned
-            if attempt is None or attempt == self.state['attempt']:
+        with self.scan_lock:  # no new runner starts in the middle of a line (next_attempt)
+            if attempt is not None and attempt != self.state['attempt']:
+                return
+            raw = TS_RE.sub('', line)
+            stamped = TS_RE.match(line) is not None
+            continued = stamped and continues_wrapped(self.prev_raw, raw, wrap_width(self.columns))
+            self.prev_raw = raw if stamped else None
+            self.scan_line(clean_line(line), raw, continued)
+            with self.state_lock:  # detect_prompt reads it: the lines up to here are scanned
                 self.scanned_lines += 1
+
+    def next_attempt(self):
+        """Count a new attempt. It waits for the line that a reader scans now: the scan of an old
+        line can change the state and signal `self.proc`, so it ends before a new runner exists.
+        False, with nothing counted, when this scan does not end in SCAN_WAIT_S."""
+        if not self.scan_lock.acquire(timeout=SCAN_WAIT_S):
+            return False
+        try:
+            with self.state_lock:
+                self.state['attempt'] += 1
+                self.scanned_lines = 0
+        finally:
+            self.scan_lock.release()
+        return True
 
     def scan_line(self, line, raw=None, continued=False):
         """Scan one line. `continued` is true when the runner wrapped it from the line before."""
@@ -417,7 +453,9 @@ class ScanMixin:
         want = 'codex' if self.codex_step(self.step['section']) else 'claude'
         path, start = self.router_mark
         try:
-            with open(path, 'rb') as fh:
+            with open(path, 'rb', opener=_no_wait) as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):  # the repository names the path
+                    return None
                 fh.seek(start)
                 data = fh.read(256 * 1024)
         except OSError:

@@ -85,8 +85,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   The clean-up does not look again at finished work, so an empty folder that is made again stays.
 - [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
   Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
-- [Keep no session `running` after its output reader ends](20261229-autopilot-output-reader-ends-on-a-state-write.md) (P2).
-  A state change during a save ends the reader thread or the whole session, so a story waits with no question or is blocked.
 - [Keep the create with no answer of a SIMPLE publish until the host shows it](20261230-autopilot-simple-publish-create-with-no-answer.md) (P2).
   Its journal ends with no request, and the host can open one later.
 - [Check the launch of the report model with a real Claude Code](20261231-autopilot-report-model-real-claude-check.md) (P2).
@@ -161,8 +159,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
 77. [Bring back a lost flow log before a command writes into it](20261230-autopilot-restore-line-hides-a-lost-flow-log.md) (P2).
     A new short log hides the long log of the mirror, so the driver can ignore a rule of the user.
-78. [Hold the state lock for each new key of the supervisor state](20261230-autopilot-supervisor-state-write-race.md) (P2).
-    One thread adds a key while another one writes `state.json`: the supervisor crashes and the session fails.
 79. [Send the report line to a chat that watches but is at its usage limit](20261230-autopilot-limited-chat-gets-no-report-line.md) (P3).
     Its `flow next` takes the line, and the chat cannot read it, so no wake line comes.
 80. [Show a running conductor to the update question](20261230-autopilot-doctor-sessions-miss-a-waiting-conductor.md) (P3).
@@ -171,6 +167,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Homebrew removes the old version folder, and the recommendation to continue does not stop the user.
 82. [Read the folder of `--config-dir` for the known secrets of a decision](20261231-autopilot-known-secrets-miss-config-dir.md) (P3).
     `decidejob.known_secrets` reads the default global config only, so it can miss a secret of that folder.
+83. [Make the secret pattern fast for a text with a very long word](20261231-autopilot-secret-pattern-slow-on-a-long-word.md) (P3).
+    A word of 4,000 letters takes seconds in `ini.scrub` and in the filter of the message bus.
 
 ## Not worth doing now (`worth: no`)
 

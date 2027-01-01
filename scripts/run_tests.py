@@ -48,6 +48,8 @@ INTEGRATION = (
     'test_autopilot',  # the fake runner under a real supervisor, real driver processes
     'test_autopilot_account',  # real driver processes with the fake runner
     'test_autopilot_backlog',  # real driver processes, a bare remote and real publish commits
+    # two real supervisors, each with a fake runner that calls the real command `autopilot-bus`
+    'test_autopilot_bus_agents',
     # two SIMPLE flows from start to end, three times: real conductors and supervisors, Git, a fake
     # runner and a fake gh
     'test_autopilot_bus_scenario',
