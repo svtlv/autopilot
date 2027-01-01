@@ -45,6 +45,7 @@ Layer: it imports `busoverlap`, `busstore`, `common`, `conductrec`, `flowdone`, 
 `supervisor/progress.py` import it.
 """
 import contextlib
+import os
 from pathlib import Path
 import sys
 from typing import NamedTuple, Optional
@@ -204,14 +205,25 @@ def _known(folder, names):
         if _git(folder, 'rev-parse', '--verify', '-q', f'{name}^{{commit}}')]
 
 
+def _in_merge(folder):
+    """True while a merge is open in the checkout folder. MERGE_HEAD is a file of its Git folder, which
+    the file `.git` of a linked worktree names: this read needs no process."""
+    git_dir = Path(folder) / '.git'
+    if git_dir.is_file():
+        git_dir = Path(folder, os.fsdecode(git_dir.read_bytes()).partition('gitdir:')[2].strip())
+    return (git_dir / 'MERGE_HEAD').exists()
+
+
 def _changed(folder, bases):
     """The files that differ from the newest commit that `HEAD` shares with one of bases, and the
-    untracked ones; None when Git cannot say it. With no such commit, only the files with no commit."""
+    untracked ones; None when Git cannot say it. With no such commit, only the files with no commit.
+    With an open merge, Git cannot say it: the files that the merge brings are no work of the story,
+    and no commit has them in its history yet."""
     bases = _known(folder, bases)
     since = bases and _git(folder, 'merge-base', 'HEAD', *bases) or 'HEAD'
     tracked = _git(folder, 'diff', '--name-only', '--no-renames', '-z', since, '--')
     new = _git(folder, 'ls-files', '--others', '--exclude-standard', '-z')
-    return None if tracked is None or new is None \
+    return None if tracked is None or new is None or _in_merge(folder) \
         else list(dict.fromkeys([*_names(tracked), *_names(new)]))
 
 

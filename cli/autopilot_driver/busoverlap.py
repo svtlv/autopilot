@@ -7,7 +7,8 @@
 
 Note: the caller reads the files and says which stories are live. This module compares two of them,
 and it posts only what the two stories do not know. The key of a post comes from the starts of the
-stories and the message number, so a kill before the mark posts nothing again.
+stories, the message number and the new files. So a kill before the mark posts nothing again, and a
+file that came in after the kill still gets its message.
 
 Rules:
 - The first story of a message is the one that got a common file first. With equal times, it is the
@@ -29,6 +30,8 @@ Rules:
 Layer: it imports `busstore` and `common`. `busfacts` imports it. A fault of the bus is an OSError: a
 caller in a flow goes on.
 """
+import hashlib
+
 from . import busstore, common
 
 DRIVER = 'driver'  # the author
@@ -81,12 +84,14 @@ def tell(mine, theirs, channel, repo):
         first = mark['first'] or min(zip(earliest, starts, addresses))[-1]
         second = next(address for address in addresses if address != first)
         names = new + [name for name in common_files if name in known]
+        told = hashlib.sha256('\0'.join(sorted(new)).encode('utf-8')).hexdigest()[:16]
+        key = ' '.join(map(str, [pair, *starts, number, told]))
         for to in addresses:
             busstore.post({
                 'channel': channel, 'author': DRIVER, 'kind': busstore.OVERLAP, 'to': to,
                 'text': _text(first, second, names), 'files': names[:busstore.MAX_FILES],
                 'more': len(names[busstore.MAX_FILES:]),
-            }, key=f"{busstore.OVERLAP}/{to}/{' '.join(map(str, [pair, *starts, number]))}", repo=repo)
+            }, key=f'{busstore.OVERLAP}/{to}/{key}', repo=repo)
         common.crash_point('bus.overlap')
         alive = {f"{live['flow']}/{live['story']}" for live in busstore.live()}
         for old in [old for old in marks if not alive.issuperset(old.split())]:

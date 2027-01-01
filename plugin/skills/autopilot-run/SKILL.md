@@ -159,7 +159,8 @@ the branch with a capital first letter). An existing worktree of the branch
 is used again. `AP run --new-worktree` makes it with `git worktree add`. It
 moves the plan and the files that the flow changed into it, and commits them
 there. This checkout gets those files back as in HEAD and never changes its
-branch. The runner's own `--worktree` is not used. The worktree stays after
+branch. With CLI 1.5.0 or newer, a file that another open flow recorded stays
+in this checkout. The runner's own `--worktree` is not used. The worktree stays after
 the run for review: `AP flow cleanup` removes it after the merge of its pull
 request, and a CLI of 1.3.0 or newer also does this itself (with no flow:
 `git worktree remove <path>`).

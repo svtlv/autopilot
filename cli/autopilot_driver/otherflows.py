@@ -47,7 +47,10 @@ def _session_files(repo):
     out, root = {}, common.state_root() / 'sessions'
     for sid, meta in guard.session_metas().items():
         if meta.get('flow') and gitpath.same(meta.get('repo'), repo):
-            state = common.read_dict(root / sid / 'state.json')
+            path = root / sid / 'state.json'
+            if not path.exists():
+                common.on_lost(path)
+            state = common.read_dict(path)
             out.setdefault(meta['flow'], []).extend(state.get(key) for key in WRITTEN)
     return out
 

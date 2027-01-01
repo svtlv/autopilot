@@ -91,7 +91,10 @@ pending.
 The first `design start` of the conductor moves the files that the flow
 changed there to the epic branch, and the base checkout gets them back as
 committed. The flow log has one note with its `kept` and `stayed` files:
-tell the user their names. Do not copy, commit or delete them by hand.
+tell the user their names. With CLI 1.5.0 or newer, a `stayed` file can
+belong to another open flow, and the note names that flow: tell the user
+this too. The start of a run in a new worktree writes the same kind of
+note. Do not copy, commit or delete these files by hand.
 
 ## Safety
 

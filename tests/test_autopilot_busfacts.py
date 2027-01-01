@@ -412,6 +412,13 @@ class Overlap(TwoStories):
         self.assertIn(f'{OTHER}/2 was first', message['text'])
         self.assertEqual(self.told(), [])
 
+    def test_the_plans_folder_of_the_runner_config_does_not_count(self):
+        (self.repo / '.ralphex').mkdir()
+        (self.repo / '.ralphex' / 'config').write_text('plans_dir = my/plans\n', encoding='utf-8')
+        self.files['diff'] = 'my/plans/p.md\0'
+        self.other(name='my/plans/p.md')
+        self.assertEqual(self.told(), [])
+
     def test_a_failed_git_read_compares_nothing(self):
         self.assertEqual(self.told(), [])  # the live record has the file now
         self.other()
@@ -430,7 +437,12 @@ class Overlap(TwoStories):
     def test_a_fault_of_the_compare_raises_nothing_and_loses_no_fact(self):
         self.other()
         self.stages('1', 'plan')
-        with mock.patch.object(busoverlap, 'tell', side_effect=common.LockTimeout('busy')):
+
+        def tell(*_):
+            with common.file_lock(common.flow_dir(FLOW) / busfacts.LOCK, wait=0):  # it is free
+                raise common.LockTimeout('busy')
+
+        with mock.patch.object(busoverlap, 'tell', tell):
             self.assertIn('LockTimeout: busy', self.sync())
         self.assertEqual((self.keys(), list(self.live())), (['1/1/start'], ['1', '2']))
         self.t += 60
@@ -765,11 +777,13 @@ class Work(Case):
         self.sync()
         self.assertEqual(self.files('1'), {'done.py': START_T, 'later.py': START_T + 100})
         self.assertEqual(self.live()['1']['started'], START_T)
-        # the base moved into the branch: its files are no work of the story
+        # the base moved into the branch: its files are no work of the story, also in an open merge
         git(self.repo, 'switch', '-q', 'main')
         self.commit('other.py')
         git(self.repo, 'switch', '-q', 'story-1')
-        git(self.repo, 'merge', '-q', '--no-edit', 'main')
+        git(self.repo, 'merge', '-q', '--no-commit', '--no-ff', 'main')
+        self.assertIsNone(busfacts._changed(self.repo, ['main']))  # a failed read: `LostReads`
+        git(self.repo, 'commit', '-q', '--no-edit')
         self.commit('naïve.py')
         head = git(self.repo, 'rev-parse', 'HEAD')
         # the merge into the base, then the clean-up: no worktree and no branch
@@ -821,6 +835,10 @@ class Work(Case):
         message = next(m for m in self.facts() if m['kind'] == busstore.OVERLAP)
         self.assertEqual(message['text'], f'{FLOW}/1 and {FLOW}/2 change the same file: base.py. '
                                           f'{FLOW}/1 was first')
+        # an open merge in a linked worktree: Git says where its mark is
+        mark = places['1'] / git(places['1'], 'rev-parse', '--git-path', 'MERGE_HEAD')
+        mark.write_text(f'{self.base}\n', encoding='utf-8')
+        self.assertEqual([busfacts._in_merge(places[sid]) for sid in '12'], [True, False])
 
     def test_an_end_fact_holds_500_names_and_the_count_of_the_rest(self):
         names = [f'f{i:03}.py' for i in range(503)]

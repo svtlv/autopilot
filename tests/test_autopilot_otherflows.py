@@ -148,11 +148,37 @@ class Records(RecordCase):
         self.item(OTHER, ITEM)
         self.assertEqual(self.left(), {PLAN_REL: OTHER, ITEM: OTHER, NAV: OTHER})
 
+    def test_a_lost_record_comes_back_before_the_read(self):
+        self.flow(MINE)
+        self.flow(OTHER)
+        self.story_plan(OTHER, 'docs/plans/a.md')
+        self.session(OTHER, plan_file='docs/plans/b.md')
+        self.item(OTHER, ITEM)
+        expected = {name: OTHER for name in ('docs/plans/a.md', 'docs/plans/b.md', ITEM, NAV)}
+        self.assertEqual(self.left(), expected)
+        mirror = {}
+        for name in ('conductor.json', 'backlog.json', 'state.json'):
+            [path] = self.state.rglob(name)
+            mirror[path] = path.read_bytes()
+            path.unlink()
+        with mock.patch.object(common, 'on_lost', lambda path: path.write_bytes(mirror[path])
+                               if path in mirror else None):
+            self.assertEqual(self.left(), expected)
+
     def test_a_record_that_nobody_can_read_stops_nothing(self):
         self.flow(MINE)
         (self.state / 'flows' / OTHER).mkdir(parents=True)
         (self.state / 'flows' / OTHER / 'flow.json').write_text('{', encoding='utf-8')
         self.assertEqual(self.left(), {})
+
+    def test_a_later_run_with_the_same_parameters_gets_its_own_line_in_the_log(self):
+        self.flow(MINE)
+        moved = {'moved': ['a.py'], 'kept_here': [], 'branch': 'feature/cache'}
+        for started in (1, 1, 2):
+            journal = mock.Mock(op_id='op-1', record={'started': started})
+            runcmd.log_moves(MINE, journal, moved, {})
+        notes = common.read_jsonl(common.flow_dir(MINE) / 'decisions.jsonl')
+        self.assertEqual([note['op_started'] for note in notes], [1, 2])
 
 
 class Changes(unittest.TestCase):
@@ -179,7 +205,8 @@ class Lines(RecordCase):
 
     def test_only_the_line_of_the_item_and_its_text_go(self):
         raw = ('# Backlog\n\nSee [mine](mine.md).\n\n- [A](a.md) (P1).\n- [Mine](mine.md) (P2).\n'
-               '  Its reason.\n- [B](b.md) (P3).\n  Like [mine](mine.md).\n')
+               '  Its reason.\n- [B](b.md) (P3).\n  Like [mine](mine.md).\n'
+               '- [C \\[x\\]](c.md) (P3). Needs [mine](mine.md).\n')
         self.assertEqual(backlog.without_lines(raw, ['mine.md']),
                          raw.replace('- [Mine](mine.md) (P2).\n  Its reason.\n', ''))
 
@@ -283,6 +310,10 @@ class Moves(EpicRepo):
 
     def test_a_run_in_a_new_worktree_leaves_the_files_of_the_epic(self):
         self.assertEqual(self.moves(), sorted([ITEM, PLAN_REL, 'notes.md']))
+        # the plan of the run goes also when only the other flow recorded it
+        conductrec.update_story(self.simple, 'simple', plan_file=None)
+        with flows.edit_flow(self.epic) as info:
+            info['plan'] = str(self.repo / PLAN_REL)
         with self.killed('new-worktree.restore.before'):
             self.run_plan()
         self.assertIn(PLAN_REL, self.dirty())
@@ -290,6 +321,17 @@ class Moves(EpicRepo):
             self.run_plan()
         self.run_plan()
         self.check(self.simple, flows.load_flow(self.simple)['run']['path'], PLAN_REL)
+
+    def test_a_journal_of_an_older_cli_goes_on(self):
+        with self.killed('new-worktree.worktree.before'):
+            self.run_plan()
+        [path] = [path for path in self.state.rglob('new-worktree*.json')
+                  if 'left' in common.read_dict(path).get('data', {})]
+        record = common.read_dict(path)
+        del record['data']['left']
+        common.write_json(path, record)
+        with self.killed('new-worktree.worktree.before'):  # it comes to the same step again
+            self.run_plan()
 
     def test_design_start_leaves_the_plan_of_the_simple_flow(self):
         with self.killed('design-start.restore.before'):

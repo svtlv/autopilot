@@ -60,8 +60,8 @@ these sessions: you do not start them.
 
 ## What Is New in 2.29.0
 
-Version 2.29.0 documents two changes of the driver for work that runs in parallel. Two stories
-that change the same file learn it before the merge. And a flow leaves the files of another
+Version 2.29.0 documents two changes of the driver for work that runs in parallel. When two
+stories change the same file, you can see it before the merge. And a flow leaves the files of another
 open flow in the checkout.
 
 ```

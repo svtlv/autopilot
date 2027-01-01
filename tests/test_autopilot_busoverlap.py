@@ -206,16 +206,26 @@ class Faults(OverlapCase):
         self.assertEqual([m['to'] for m in self.tell()], [B])
         self.assertEqual(self.tell(), [])
 
-    def test_a_kill_before_the_mark_posts_nothing_again(self):
+    def kill_before_the_mark(self):
         def crash(name):
             if name == 'bus.overlap':
                 raise Killed
 
         with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
             self.tell()
+
+    def test_a_kill_before_the_mark_posts_nothing_again(self):
+        self.kill_before_the_mark()
         self.assertEqual((len(busstore.read()[0]), self.marks()), (2, {}))
         self.assertEqual(self.tell(), [])  # the log has the keys
         self.assertEqual(list(self.marks()), [f'{A} {B}'])
+
+    def test_a_file_that_comes_after_a_kill_before_the_mark_gets_its_message(self):
+        self.kill_before_the_mark()
+        for address in (A, B):
+            self.story(address, a=10, b=50)
+        self.assertIn('b.py', self.texts_to())
+        self.assertEqual(sorted(self.marks()[f'{A} {B}']['files']), ['a.py', 'b.py'])
 
     @unittest.skipIf(store_tests.ROOT_USER or not store_tests.POSIX,
                      'root and Windows can write in this folder')

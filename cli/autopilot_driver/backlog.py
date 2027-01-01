@@ -15,6 +15,7 @@ PRIORITIES = ('P1', 'P2', 'P3')
 LOST_STEP_STATES = ('failed', 'blocked', 'queued')
 README = 'README.md'
 NAV = f'{BACKLOG_DIR}/{README}'  # the navigation, as Git names it
+LINK_LINE = re.compile(r'- \[.*?(?<!\\)\]\(([^)]*)\)')  # the line of an item; group 1: its file
 
 
 def same_path(a, b):
@@ -133,11 +134,13 @@ def readme_add(repo, worth, title, name, priority):
 
 def without_lines(raw, names):
     """raw with no link line of the item files names: the opposite of `readme_text`. The indented
-    text below such a line goes too."""
+    text below such a line goes too. The first link of a line is its item: a later one is only a
+    reference, and that line stays."""
     nl = '\r\n' if '\r\n' in raw else '\n'
     lines, i = raw.split(nl), 0
     while i < len(lines):
-        if not (lines[i].startswith('- [') and any(f']({name})' in lines[i] for name in names)):
+        item = LINK_LINE.match(lines[i])
+        if not item or item[1] not in names:
             i += 1
             continue
         end = i + 1
