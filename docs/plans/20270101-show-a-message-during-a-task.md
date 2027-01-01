@@ -169,10 +169,10 @@ doctor ◄─ state.json ◄─ supervisor ◄─ outbox/hook-claude or hook-cod
 
 **Test rule:** a test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] check: the hook runs two times on one message with the environment of `runner_env` and `decide_env`, and the text comes one time
-- [ ] check: `doctor` names a Codex run with no hook mark
-- [ ] run `claude plugin validate ./plugin` when `claude` is there
-- [ ] run `python3 scripts/run_tests.py --all` one time. Fix each failure and run only its file again
+- [x] check: the hook runs two times on one message with the environment of `runner_env` and `decide_env`, and the text comes one time
+- [x] check: `doctor` names a Codex run with no hook mark
+- [x] run `claude plugin validate ./plugin` when `claude` is there
+- [x] run `python3 scripts/run_tests.py --all` one time. Fix each failure and run only its file again
 
 ## Post-Completion
 
