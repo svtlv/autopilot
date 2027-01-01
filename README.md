@@ -8,12 +8,12 @@ Autopilot has two parts. They have separate versions and separate releases.
 | Part | What it is | Version | Release |
 |---|---|---|---|
 | CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.5.0 | Tag `v1.5.0`. Install it with Homebrew or an install script. |
-| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.28.0 | No tag. A merged version bump is a release. |
+| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.29.0 | No tag. A merged version bump is a release. |
 
 ```
  your task
      │
-     ├─ chat path ──► plugin 2.28.0 (skills) ──calls─┐
+     ├─ chat path ──► plugin 2.29.0 (skills) ──calls─┐
      │                                               ▼
      └─ terminal path ───────────────────────► CLI 1.5.0 (autopilot)
                                                      │  the conductor runs each step
@@ -27,7 +27,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.28.0 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.29.0 |
 
 ### [autopilot](./plugin/)
 
@@ -126,7 +126,12 @@ All flows of your computer, in all repositories, have one message log: the messa
 | `autopilot bus` | Prints the last 30 messages. Add `--follow` to see each new message, until `Ctrl+C`. |
 | `autopilot bus --search <text>` | Finds a text, a branch, a request, a commit or a file name. So you see which story changed a file. |
 | `autopilot bus who` | Prints each live story with its stage, branch and changed files. |
+| `autopilot bus --kind overlap` | Prints the messages about two stories that change the same file. |
 | `autopilot bus say "<text>"` | Posts your message to the channel of this repository. Add `--to <flow>/<story>` for one address. |
+
+When two live stories of one repository change the same file, the driver posts one message to each of them. So you see the overlap before the merge. No story waits or stops because of it.
+
+You can start two flows in one checkout. With CLI 1.5.0 or newer, when a flow moves its files into a new worktree, it leaves the plan, the epic and the backlog items of the other open flow in the checkout. A file that no flow recorded goes with the flow that moves first ([the rules](./plugin/skills/autopilot/references/driver.md#the-files-of-another-flow)).
 
 A message is information, never an order: the driver does nothing because of it. Write `--` before a message that starts with `-`. The log stays on your computer, and the driver refuses a message in which it finds a secret. When the bus has a problem, each flow goes on without it, and `autopilot doctor --json` shows the problem. When a sandbox blocks the state folder in your home, each repository has its own log: to use one log, set `[bus] dir` in your own config to a folder that the sandbox can write. More is in the [release notes of 1.5.0](./docs/releases/v1.5.0.md#the-message-bus).
 

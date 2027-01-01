@@ -22,10 +22,13 @@ On 2026-12-30, two worktrees ran `scripts/run_tests.py --all` at the same time o
 - A wait of 90 seconds in `test_autopilot_simple_scenario.py` ended with no question. `ProbeRealProcess` of `test_autopilot_launch.py` failed one time, with no proof of the cause.
 - Each of these passed on a later run with less load. Kill parts 1 and 2 took 311 and 346 seconds, and the epic scenario took 458 seconds alone.
 
+On 2026-12-31, `StoryKill.test_a_kill_in_the_plan_stage_and_in_the_run_stage` (`tests/test_autopilot_conductor_kill.py`) failed one time in a full run (load 11 to 18). It passed alone in 14 seconds. After a wait of 1 second, the test reads the state of the conductor record one time and expects `waiting`. A pass that changes a story record writes `running` (`end_pass` of `conductstory.py`), and the next pass writes `waiting` again. On a busy machine, the read can come between the two passes.
+
 The open question: is a test that depends on the load of other programs worth a change? CI has no such load.
 
 ## Acceptance criteria
 
 - [ ] The side line test proves that a start ends no wait, and the start time of a process does not change its result. For example, it counts the waits and reads no clock.
 - [ ] The tests of `FlowRepo.ap` still end when a command hangs.
+- [ ] The conductor kill test waits for the state `waiting`, and it does not read the state only one time.
 - [ ] No test raises a time limit.
