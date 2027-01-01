@@ -592,13 +592,13 @@ class DoctorHook(gate_tests.DoctorCase):
         self.direct()
         self.write(self.repo / '.ralphex/.gitignore', '*\n')  # else a warning that is not ours
 
-    def session(self, number, executor='codex', marks=(), status='done', repo=None):
+    def session(self, number, executor='codex', marks=(), status='done', repo=None, sid=None):
         """A saved session; marks None: one from before the hook. A higher number is newer."""
-        sid = f'20270101-1200{number:02d}-run-abcd'
+        sid = sid or f'20270101-1200{number:02d}-run-abcd'
         folder = common.state_root() / 'sessions' / sid
         self.write(folder / 'session.json', json.dumps(
             {'kind': 'run', 'executor': executor, 'repo': repo or str(self.repo),
-             'created_iso': f'2027-01-01T12:00:{number:02d}'}))
+             'created': 1000 + number, 'created_iso': f'2027-01-01T12:00:{number:02d}'}))
         state = {'status': status, **({} if marks is None else {'hook_marks': list(marks)})}
         self.write(folder / 'state.json', json.dumps(state))
         return sid
@@ -643,6 +643,11 @@ class DoctorHook(gate_tests.DoctorCase):
         self.session(1, marks=['codex'])
         sid = self.session(2)
         self.assert_hook(codex=self.proof('no mark', 2, sid))
+
+    def test_the_start_time_gives_the_newest_session_and_not_the_id(self):
+        self.session(1, sid='20270101-120000-run-ffff')
+        sid = self.session(2, marks=['codex'], sid='20270101-120000-plan-0000')
+        self.assert_hook(codex=self.proof('ran', 2, sid))
 
     def test_a_mark_counts_for_a_host_that_is_not_the_executor(self):
         self.session(1, marks=['claude'])

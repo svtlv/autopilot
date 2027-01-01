@@ -801,6 +801,13 @@ class New(Case):
             self.one_pass()
             self.assertIsNone(self.new())
 
+    def test_the_hook_can_read_a_file_full_of_emoji(self):
+        for n in range(14):
+            self.direct('\U0001f600' * 490)
+        self.one_pass()
+        self.assertLess((self.box / 'new').stat().st_size, 64 * 1024)  # `MAX_BYTES` of bus_hook.py
+        self.assertGreater(len(self.new()), 10)
+
     def test_a_hook_that_takes_the_file_at_the_moment_of_the_change(self):
         self.direct('ask one')
         self.one_pass()

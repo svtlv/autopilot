@@ -22,24 +22,30 @@ ADVICE = {
 }
 
 
+def _created(meta):
+    """The start time of a session, or 0 for a record with none."""
+    created = meta.get('created')
+    return created if isinstance(created, (int, float)) else 0
+
+
 def proofs():
     """{host: {'state': 'ran' | 'no mark' | 'no run', 'session': id, 'time': start of the session}}
     from the sessions of all repositories. With no run, the session and the time are None."""
     found = {}
-    root = common.state_root() / 'sessions'
     try:
-        # an id starts with its start time, so this is newest first
-        folders = sorted(root.iterdir(), reverse=True)
+        folders = list((common.state_root() / 'sessions').iterdir())
     except OSError:
         folders = []
-    for sdir in folders:
+    sessions = [(sdir, common.read_dict(sdir / 'session.json')) for sdir in folders]
+    # not by the id: it has the local time in seconds, so its order can be wrong
+    sessions.sort(key=lambda entry: (_created(entry[1]), entry[0].name), reverse=True)
+    for sdir, meta in sessions:
         if len(found) == len(HOSTS):
             break
         state = common.read_dict(sdir / 'state.json')
         marks = state.get('hook_marks')
         if not isinstance(marks, list):
             continue
-        meta = common.read_dict(sdir / 'session.json')
         for host in HOSTS:
             if host in marks:
                 word = 'ran'

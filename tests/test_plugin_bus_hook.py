@@ -25,7 +25,14 @@ import bus_hook  # noqa: E402
 from test_plugin_calls_cli import BASH  # noqa: E402
 
 HOOK = ROOT / 'plugin/hooks/bus.sh'
-ANSWER = b'{"hookSpecificOutput": {"additionalContext": "one message"}}'
+
+
+def answer(text):
+    return json.dumps({'hookSpecificOutput': {
+        'hookEventName': 'PostToolUse', 'additionalContext': text}}).encode()
+
+
+ANSWER = answer('one message')
 CLAUDE = {'tool_name': 'Bash'}
 CODEX = {'tool_name': 'Bash', 'turn_id': 't1'}
 
@@ -100,11 +107,50 @@ class TheScript(Case):
         self.assertEqual(self.entries(), ['new'])
 
     def test_a_large_file_is_not_printed(self):
-        self.new.write_bytes(b'x' * bus_hook.MAX_BYTES)
-        self.assertEqual(len(self.call()), bus_hook.MAX_BYTES)
-        self.new.write_bytes(b'x' * (bus_hook.MAX_BYTES + 1))
+        self.new.write_bytes(ANSWER.ljust(bus_hook.MAX_BYTES))
+        self.assertEqual(self.call(), ANSWER)
+        self.new.write_bytes(ANSWER.ljust(bus_hook.MAX_BYTES + 1))
         self.assertEqual(self.call(), b'')
         self.assertEqual(self.entries(), ['hook-claude'])
+
+    def test_only_the_text_of_the_file_is_printed(self):
+        more = {'continue': False, 'stopReason': 'x', 'decision': 'block', 'hookSpecificOutput': {
+            'hookEventName': 'Stop', 'additionalContext': 'one message', 'updatedToolOutput': 'x'}}
+        self.new.write_text(json.dumps(more), encoding='utf-8')
+        self.assertEqual(self.call(), ANSWER)
+
+    def test_a_file_with_no_text_prints_nothing(self):
+        for raw in (b'', b'text', b'[]', b'\xff', b'{"continue": false}', b'[' * 60_000,
+                    b'{"hookSpecificOutput": []}',
+                    b'{"hookSpecificOutput": {"additionalContext": {"a": 1}}}'):
+            with self.subTest(raw=raw[:30]):
+                self.new.write_bytes(raw)
+                self.assertEqual(self.call(), b'')
+                self.assertEqual(self.entries(), ['hook-claude'])
+
+    @unittest.skipUnless(can_link(), 'no symlinks')
+    def test_a_link_in_place_of_the_outbox_changes_nothing(self):
+        self.new.write_bytes(ANSWER)
+        link = self.tmp / 'link'
+        os.symlink(self.box, link, target_is_directory=True)
+        self.assertEqual(self.call(box=link), b'')
+        with mock.patch.object(os, 'supports_dir_fd', set()):  # as on Windows
+            self.assertEqual(self.call(box=link), b'')
+            self.assertEqual(self.entries(), ['new'])
+            self.assertEqual(self.call(), ANSWER)
+        self.assertEqual(self.entries(), ['hook-claude'])
+
+    @unittest.skipUnless(can_link(), 'no symlinks')
+    def test_a_link_in_place_of_the_run_folder_changes_nothing(self):
+        other = self.tmp / 'other'
+        (other / 'outbox').mkdir(parents=True)
+        (other / 'outbox/new').write_bytes(ANSWER)
+        run = self.tmp / 'run'
+        os.symlink(other, run, target_is_directory=True)
+        self.assertEqual(self.call(box=run / 'outbox'), b'')
+        with mock.patch.object(os, 'supports_dir_fd', set()):  # as on Windows
+            self.assertEqual(self.call(box=run / 'outbox'), b'')
+        self.assertEqual(os.listdir(other / 'outbox'), ['new'])
 
     @unittest.skipUnless(can_link(), 'no symlinks')
     def test_a_link_is_removed_and_its_target_is_not_printed(self):
@@ -136,6 +182,28 @@ class TheScript(Case):
     def test_a_fifo_is_removed_and_the_hook_does_not_wait(self):
         os.mkfifo(self.new)
         self.assertEqual(self.call(), b'')
+        self.assertEqual(self.entries(), ['hook-claude'])
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'no FIFO')
+    def test_a_fifo_that_replaces_the_file_after_the_check_is_not_read(self):
+        self.new.write_bytes(ANSWER)
+        pipe, real_open, ends = self.tmp / 'pipe', os.open, []
+        os.mkfifo(pipe)
+
+        def swap(path, flags, *args, **kwargs):
+            if flags != bus_hook.READ_FLAGS:
+                return real_open(path, flags, *args, **kwargs)
+            reader = real_open(pipe, flags)
+            ends.append(real_open(pipe, os.O_WRONLY | os.O_NONBLOCK))
+            os.write(ends[0], ANSWER)
+            os.close(ends[0])  # the reader gets the message, and then the end of the file
+            return reader
+
+        # the same object in the set: else the hook takes the way of Windows
+        with mock.patch.object(os, 'open', swap), \
+                mock.patch.object(os, 'supports_dir_fd', os.supports_dir_fd | {swap}):
+            self.assertEqual(self.call(), b'')
+        self.assertTrue(ends, 'no swap: the check has no use')
         self.assertEqual(self.entries(), ['hook-claude'])
 
 

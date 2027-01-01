@@ -204,8 +204,10 @@ class Agent:
         """(the output of a `PostToolUse` hook that shows the first messages, these messages)."""
         lines = _short_lines(messages)
         text = self._answer('new messages for you', lines)
+        # no `\u` escapes: 12 bytes for one emoji bring the file over the 64 KB that the hook reads
         return json.dumps({'hookSpecificOutput': {
-            'hookEventName': 'PostToolUse', 'additionalContext': text}}), messages[:len(lines)]
+            'hookEventName': 'PostToolUse', 'additionalContext': text}},
+            ensure_ascii=False), messages[:len(lines)]
 
     # the posts
 

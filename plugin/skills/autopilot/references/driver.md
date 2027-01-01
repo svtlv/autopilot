@@ -6149,15 +6149,18 @@ new message ─► supervisor ─► outbox/new ─► hook (after a tool call) 
                                               │
 doctor ◄─ state.json ◄─ supervisor ◄─ outbox/hook-claude or hook-codex
 ```
-**Note:** the supervisor writes the complete answer of the hook. The hook only moves the file,
-prints it and leaves a mark.
+**Note:** the supervisor writes the message in the form of a hook answer. The hook moves the file,
+prints a new answer with the same text and leaves a mark.
 
 - With no `AUTOPILOT_BUS_DIR`, `bus.sh` exits at once. The hook calls no CLI.
 - The host is `codex` when the hook input has `turn_id`, else `claude`.
 - The hook creates the mark `hook-<host>` with an exclusive create.
 - A subagent gets nothing: only its input has `agent_id`.
-- The hook renames `new` before it reads it, so a message shows one time. It prints a regular file
-  of 64 KB at most, and it follows no link.
+- The hook renames `new` before it reads it, so a message shows one time. It reads a regular file
+  of 64 KB at most, and it follows no link, also not one in place of the outbox or
+  of the run folder that holds it.
+- The agent can write the outbox. So the hook prints only the text of `additionalContext`, in a new
+  answer. Another field of the file, such as `continue`, has no effect.
 - A problem of the hook gives no output and exit code 0. It never stops a tool call.
 - A side task has no outbox, so it gets no hook message.
 - Codex runs the hook only after the `/hooks` trust step, and again after each plugin update.
@@ -6166,7 +6169,7 @@ prints it and leaves a mark.
 `state.json` to an empty list. In each pass of the bus thread, also the last one, it adds the host
 of each new mark. It never reads the content of a mark. `doctor` shows the field `bus_hook`
 (`bushook.py`). It has one proof for `claude` and one for `codex`, from the newest session of all
-repositories that says something about this host.
+repositories (by `created` of `session.json`) that says something about this host.
 
 | `state` | Meaning |
 |---|---|
