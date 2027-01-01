@@ -228,12 +228,15 @@
 
 ### Task 6: Verify the acceptance criteria
 
-- [ ] Two agents see each other through the outbox of `AUTOPILOT_BUS_DIR`.
-- [ ] A message with an instruction causes no driver action, and a secret does not reach the log.
-- [ ] A link and a FIFO in the outbox post nothing and write nothing outside it.
-- [ ] `AP bus say` refuses with `AUTOPILOT_AGENT` and with no terminal.
-- [ ] A session with a failed reader does not stay `running`, and a save during a state change does not fail.
-- [ ] Run `python3 scripts/run_tests.py --all`. When a test fails, fix it and run only its file again.
+**Files:**
+- Modify: `tests/test_autopilot_bus_agents.py` (a link and a FIFO through the supervisor)
+
+- [x] Two agents see each other through the outbox of `AUTOPILOT_BUS_DIR`.
+- [x] A message with an instruction causes no driver action, and a secret does not reach the log.
+- [x] A link and a FIFO in the outbox post nothing and write nothing outside it.
+- [x] `AP bus say` refuses with `AUTOPILOT_AGENT` and with no terminal.
+- [x] A session with a failed reader does not stay `running`, and a save during a state change does not fail.
+- [x] Run `python3 scripts/run_tests.py --all`. When a test fails, fix it and run only its file again.
 
 ### Task 7: Update the documentation and the plugin version
 

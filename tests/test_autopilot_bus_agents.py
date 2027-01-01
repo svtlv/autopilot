@@ -283,6 +283,32 @@ class Requests(Case):
         self.assertEqual(self.log(), [(ME, None, 'the secret is in the config')])
         self.assertEqual(self.errors.getvalue(), '')
 
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'this system has no FIFO')
+    def test_a_link_and_a_fifo_post_nothing_and_change_nothing_outside(self):
+        outside = self.dir / 'outside.json'
+        outside.write_bytes(outbox.request('say', SECRET))
+        before = outside.read_bytes()
+
+        def hostile():
+            link, fifo = self.request('say', 'one').name, self.request('say', 'two').name
+            for name in (link, fifo):
+                (self.box / 'req' / name).unlink()
+            os.symlink(outside, self.box / 'req' / link)
+            os.mkfifo(self.box / 'req' / fifo)
+        hostile()
+        for name in (outbox.WHO_TEXT, outbox.READ_TEXT, outbox.NEW):
+            os.symlink(outside, self.box / name)
+        self.direct('which reader?')
+        self.one_pass()
+        self.assertEqual(os.listdir(self.box / 'req'), [])
+        self.assertEqual(self.new(), ['which reader?'])
+        hostile()
+        self.sup.remove_runner_folder()  # the last pass
+        self.assertEqual(self.log(), [(PEER, ME, 'which reader?')])
+        self.assertEqual(outside.read_bytes(), before)
+        lines = self.errors.getvalue().splitlines()
+        self.assertEqual(lines, ['team chat: outbox: removed an entry: not a regular file'] * 4)
+
     def test_a_read_that_timed_out_moves_no_mark(self):
         self.assertIn('No new message.', self.command('read'))
         self.one_pass()
