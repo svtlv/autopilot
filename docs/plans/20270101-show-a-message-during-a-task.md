@@ -155,15 +155,15 @@ doctor ◄─ state.json ◄─ supervisor ◄─ outbox/hook-claude or hook-cod
 
 **Test rule:** a test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] `AGENTS.md`: the hook rule now says that the `PostToolUse` hook runs `bus.sh` and `bus_hook.py`, calls no CLI and exits at once with no `AUTOPILOT_BUS_DIR`. The other hooks still run only the finder. Update the layout list too
-- [ ] `plugin/README.md`: the Hooks section, the Codex trust step and "What Is New"
-- [ ] `driver.md`: the hook marks, the `bus_hook` field and the warning of `doctor`
-- [ ] `driver.md`, "The Agents on the Bus": replace the sentence "No hook of the plugin reads `new` yet." and describe the hook there
-- [ ] `docs/releases/v1.5.0.md`, "A Check That Is Open": add that nobody has used the hook with the real Claude Code or Codex yet
-- [ ] raise the plugin version to 2.31.0 in the two manifests, each `SKILL.md`, `README.md`, `plugin/README.md` and `docs/releases/v1.5.0.md`. The release notes also describe the hook
-- [ ] remove the message bus backlog item and its index line
-- [ ] add the new backlog item with one index line. It lists the checks that nobody did: the hook with real Claude Code and Codex, also `codex exec` through ralphex; the Codex trust step; the fields `agent_id` and `turn_id`; Linux, macOS and Windows; the outbox with ralphex and Codex; `autopilot bus` by hand on macOS and Windows; `autopilot-bus` in a run, a decision model and a side task with the real Claude or Codex; and `autopilot-bus` in cmd, PowerShell and Git Bash
-- [ ] run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py` - they must pass before task 5
+- [x] `AGENTS.md`: the hook rule now says that the `PostToolUse` hook runs `bus.sh` and `bus_hook.py`, calls no CLI and exits at once with no `AUTOPILOT_BUS_DIR`. The other hooks still run only the finder. Update the layout list too
+- [x] `plugin/README.md`: the Hooks section, the Codex trust step and "What Is New"
+- [x] `driver.md`: the hook marks, the `bus_hook` field and the warning of `doctor`
+- [x] `driver.md`, "The Agents on the Bus": replace the sentence "No hook of the plugin reads `new` yet." and describe the hook there
+- [x] `docs/releases/v1.5.0.md`, "A Check That Is Open": add that nobody has used the hook with the real Claude Code or Codex yet
+- [x] raise the plugin version to 2.31.0 in the two manifests, each `SKILL.md`, `README.md`, `plugin/README.md` and `docs/releases/v1.5.0.md`. The release notes also describe the hook
+- [x] remove the message bus backlog item and its index line
+- [x] add the new backlog item with one index line. It lists the checks that nobody did: the hook with real Claude Code and Codex, also `codex exec` through ralphex; the Codex trust step; the fields `agent_id` and `turn_id`; Linux, macOS and Windows; the outbox with ralphex and Codex; `autopilot bus` by hand on macOS and Windows; `autopilot-bus` in a run, a decision model and a side task with the real Claude or Codex; and `autopilot-bus` in cmd, PowerShell and Git Bash
+- [x] run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py` - they must pass before task 5
 
 ### Task 5: Verify acceptance criteria
 
