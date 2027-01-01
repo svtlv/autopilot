@@ -555,6 +555,7 @@ class WorkingSession(TwoStories):
         for info, meta, story in (
                 (epic, {'kind': 'run', 'step': '1'}, '1'), (epic, {'kind': 'design'}, None),
                 (epic, {'kind': 'decide', 'story': '1'}, '1'), (epic, {'kind': 'decide'}, None),
+                (epic, {'kind': 'decide', 'story': None, 'budget_story': '1'}, '1'),
                 (simple, {'kind': 'plan'}, 'simple'), (simple, {'kind': 'report'}, None),
                 (epic, {'kind': 'decide', 'story': '1', 'flow': None}, None)):
             with self.subTest(info=info, meta=meta), mock.patch.object(busfacts, 'refresh') as refresh:
@@ -751,8 +752,26 @@ class SideTasks(TwoStories):
         # a repository that is gone keeps the channel of the record
         self.task(state='done')
         with mock.patch.object(common, 'git_common_dir', return_value=None):
+            self.assertEqual(busfacts.side_place(FLOW, 's1'), (str(other), str(other / '.git')))
             self.sync()
         self.assertEqual(self.facts()[-1]['channel'], str(other / '.git'))
+
+    def test_the_config_copy_and_the_plans_folder_of_another_repository(self):
+        lib, places = self.tmp / 'lib', (self.tmp / 'lib-s1', self.tmp / 'lib-s2')
+        for folder in (lib, self.repo, *places):
+            (folder / '.ralphex').mkdir(parents=True)
+        for folder in (lib, *places):
+            (folder / '.ralphex/config').write_text('plans_dir = their/plans\n', encoding='utf-8')
+        (self.repo / '.ralphex/config').write_text('# the flow repository\n', encoding='utf-8')
+        # a commit has the copy of the config, as in a worktree that a run made
+        self.files['diff'] = 'their/plans/p.md\0.ralphex/config\0'
+        for sid, place in zip(('s1', 's2'), places):
+            self.task(sid, work={'path': str(place), 'repo': str(lib)})
+        with mock.patch.object(common, 'git_common_dir', return_value=lib / '.git'):
+            self.sync()
+        for sid in ('s1', 's2'):  # the copy of the config of its own repository is no work
+            self.assertEqual(list(self.live()[sid]['files']), ['their/plans/p.md'], sid)
+        self.assertEqual(self.overlaps(), [])  # a plan file of that repository
 
     def test_the_work_of_a_task_is_its_folder_its_base_and_its_repository(self):
         lib = self.tmp / 'lib'

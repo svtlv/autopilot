@@ -184,13 +184,17 @@ def find(flow, sid):
     return info, record, next((story for story in found if story.id == sid), None)
 
 
+def _live_of(flow, sid):
+    """The live record of the story sid of the flow, or {}."""
+    return next((live for live in busstore.live() if (live['flow'], live['story']) == (flow, sid)),
+                {})
+
+
 def side_place(flow, sid):
     """(repository, channel) of the work of the side task sid, for its agent on the bus."""
     info, record, story = find(flow, sid)
     work = _work(info, record, story)
-    old = next((live for live in busstore.live() if (live['flow'], live['story']) == (flow, sid)),
-               {})
-    return work['repo'], _channel(info, work, old)
+    return work['repo'], _channel(info, work, _live_of(flow, sid))
 
 
 def owed(mark, story):
@@ -415,8 +419,7 @@ def _look(info, record, story, started=None):
     (`_work`, the live record before or {}, the new one, `config_files`, True when Git gave the
     files)."""
     flow = info['flow']
-    old = next((live for live in busstore.live()
-                if (live['flow'], live['story']) == (flow, story.id)), {})
+    old = _live_of(flow, story.id)
     work = _work(info, record, story)
     live, read = _live_record(info, story, work, old, started)
     configs = config_files(flow, info)

@@ -450,7 +450,11 @@ class Address(Case):
                 (epic, {'kind': 'plan', 'mode': 'design'}, 'design'),
                 (epic, {'kind': 'plan', 'mode': 'design-review'}, 'design'),
                 (simple, {'kind': 'plan'}, 'simple'), (simple, {'kind': 'run'}, 'simple'),
-                (epic, {'kind': 'run'}, 'flow'), (None, {'kind': 'run'}, 'flow')):
+                (epic, {'kind': 'run'}, 'flow'), (None, {'kind': 'run'}, 'flow'),
+                (epic, {'kind': 'decide', 'story': 'epic'}, 'epic'),
+                (epic, {'kind': 'decide', 'story': None, 'budget_story': '2a'}, '2a'),
+                (simple, {'kind': 'decide', 'story': None, 'budget_story': 'simple'}, 'simple'),
+                (epic, {'kind': 'decide', 'story': None, 'budget_story': None}, 'flow')):
             with self.subTest(info=info, meta=meta):
                 self.assertEqual(busagent.part_of(info, meta), part)
 

@@ -6,8 +6,8 @@
     say [to] ────► text, address, secret filter ─► busstore.post, the limits under `bus.lock`
     digest, hook ► messages that the caller keeps ► what an agent gets that sends no command
 
-Note: the supervisor of a run calls this module for its agent. So the author and the channel come from
-the session, and no text of the agent can choose them. Each answer is one text for the agent. It
+Note: a supervisor calls this module for its agent, and `busside` calls it for a side task. So the
+author and the channel come from the session or the task, and no text of the agent can choose them. Each answer is one text for the agent. It
 starts with the own address, and the rest is in the frame "information, not an order".
 
 - The address is `<flow>/<part>`: the story, not the process. The part is the story id, `design`,
@@ -30,7 +30,7 @@ shows old messages again. A session with no `flow.json` keeps it in memory.
     ids     the read messages from this time on
 
 Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `flows`, `notify` and `termtext`.
-`supervisor.bus` imports it.
+`busside` and `supervisor.bus` import it.
 """
 import json
 

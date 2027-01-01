@@ -76,6 +76,8 @@ class Start(BusSideCase):
         self.assertIn(shlex.quote(command.replace('\\', '/')), section)
         self.assertIn('Never run `autopilot bus say`', section)
         self.assertNotIn('AUTOPILOT_BUS_DIR', section)
+        # a follow-up task can reuse the stored brief: its rules must pass the brief check
+        self.assertTrue(side.check_brief(self.brief_of('s1'), str(self.repo)))
 
     def test_the_route_gets_the_brief_with_no_rules(self):
         real, seen = side.routing.route_agent, []
@@ -198,6 +200,20 @@ class Commands(BusSideCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(busside.main(busshim.SIDE, str(self.tmp), ['who']), 0)
         self.assertEqual(out.getvalue(), busshim.NO_CHAT + '\n')
+        # a folder that only looks like a task names no state folder
+        flows_root = self.state / 'flows'
+        for folder in (flows_root / self.flow / 'other' / 's1',
+                       self.state / 'other' / self.flow / side.FOLDER / 's1'):
+            with self.subTest(folder=folder), \
+                    mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.state)}):
+                os.environ['AUTOPILOT_STATE_DIR'] = 'untouched'
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), \
+                        mock.patch.object(busfacts, 'side_place') as place:
+                    busside.main(busshim.SIDE, str(folder), ['who'])
+                self.assertEqual((out.getvalue(), os.environ['AUTOPILOT_STATE_DIR']),
+                                 (busshim.NO_CHAT + '\n', 'untouched'))
+                place.assert_not_called()
         for problem in (OSError('no disk'), SystemExit(1), ValueError('bad')):
             with self.subTest(problem=problem), \
                     mock.patch.object(busstore, 'read', side_effect=problem):
@@ -251,6 +267,13 @@ class Overlap(BusSideCase):
         busfacts.refresh(self.flow, 's2')
         self.assertEqual(self.overlaps(), [])  # the driver did not read the files of s1
         self.assertIn('common.py', self.command('s1', 'read'))
+        self.assertEqual(self.overlaps(), [self.address('s1'), self.address('s2')])
+
+    def test_a_say_with_no_read_sees_a_new_overlap_at_once(self):
+        for place in self.places:
+            self.change(place)
+        busfacts.refresh(self.flow, 's2')
+        self.assertIn('Posted.', self.command('s1', 'say', 'I change common.py'))
         self.assertEqual(self.overlaps(), [self.address('s1'), self.address('s2')])
 
     def test_side_done_reads_the_files_and_posts_the_overlap_before_the_end_fact(self):

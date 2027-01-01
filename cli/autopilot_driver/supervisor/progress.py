@@ -4,7 +4,7 @@ import re
 import time
 from pathlib import Path
 
-from .. import agentproc, busfacts, common, decidelaunch, flows, simplestory, uncommitted
+from .. import agentproc, busfacts, busview, common, decidelaunch, flows, uncommitted
 from ..common import HEARTBEAT_S, now, STALL_S
 from ..events import DESIGN_MODES, model_how, model_label, steps_summary
 
@@ -241,9 +241,7 @@ class ProgressMixin:
             return
         if not force and 0 <= now() - self.overlap_checked < OVERLAP_S:
             return
-        # a decision model has no `step` (`decidelaunch.DROPPED`): its meta names the story
-        story = self.meta.get('story') if decidelaunch.is_decide(self.meta) \
-            else simplestory.story_of(flows.load_flow(flow), self.meta)
+        story = busview.story_of_session(flows.load_flow(flow), self.meta)
         if story is not None:
             busfacts.refresh(flow, str(story))
         self.overlap_checked = now()  # after the read: a slow one gets a full break too

@@ -792,6 +792,7 @@ class RunnerExit(netcase.WaitCase):
         def action(sup):
             hang_it(sup)
             sup.state['phase'] = 'external review'
+            sup.refused_login = 'codex'  # of an older attempt: a lost reader proves no login
             sup.lost_readers[sup.state['attempt']] = failure.READER_FAILED
         sup = self.session((output, code, action), max_restarts=2)
         sup.run()

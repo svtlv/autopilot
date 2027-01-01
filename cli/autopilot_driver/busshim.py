@@ -129,7 +129,10 @@ def parse(args):
     if rest and no_text:
         raise Refused('This shell can change a text argument. Give the text on standard input.\n'
                       f'{USAGE}')
-    return {'command': command, 'text': rest[0] if rest else _typed(), **more}
+    found = {'command': command, 'text': rest[0] if rest else _typed(), **more}
+    if len(outbox.request(**found)) > outbox.MAX_BYTES:  # the limit of an outbox entry
+        raise Refused(f'The text is too long. {GO_ON}')
+    return found
 
 
 def _digest(folder, command):
@@ -156,8 +159,6 @@ def _answer(path):
 def _ask(folder, request):
     """Send the request to the outbox folder, and print the answer."""
     command, raw = request['command'], outbox.request(**request)
-    if len(raw) > outbox.MAX_BYTES:
-        raise Refused(f'The text is too long. {GO_ON}')
     name = f'{outbox.new_id()}.json'
     asked, answered = folder / outbox.REQUESTS / name, folder / outbox.ANSWERS / name
     if not asked.parent.is_dir():  # the run ended: a write would make the folder again

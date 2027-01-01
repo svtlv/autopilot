@@ -270,8 +270,8 @@ class ThreeAgents(Records):
 
     def test_a_run_a_decision_model_and_a_side_task_read_each_other(self):
         runs = [self.supervise('1', 'run', 'model', 'side'),
-                self.supervise('2', 'model', 'run', 'side', kind='decide', step=None, story='2',
-                               decision=f'{FLOW}.d1', timeout_s=90)]
+                self.supervise('2', 'model', 'run', 'side', kind='decide', step=None, story=None,
+                               budget_story='2', decision=f'{FLOW}.d1', timeout_s=90)]
         self.assertIn('Posted.', self.side_bus('say', 'hello from the side'))
         read, end = self.side_bus('read'), time.monotonic() + 60
         while time.monotonic() < end and not all(

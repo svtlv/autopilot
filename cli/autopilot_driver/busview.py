@@ -16,8 +16,8 @@ terminal.
 A run by hand has a flow id and no `flow.json`. Its sessions give its parts and its repository.
 
 Layer: it imports `busfacts`, `busstore`, `common`, `conductrec`, `decidelaunch`, `epicstory`,
-`events`, `flows`, `guard`, `side`, `simplestory` and `termtext`. `buscli`, `busagent` and
-`supervisor.bus` import it.
+`events`, `flows`, `guard`, `side`, `simplestory` and `termtext`. `buscli`, `busagent`,
+`supervisor.bus` and `supervisor.progress` import it.
 """
 from pathlib import Path
 import time
@@ -113,12 +113,20 @@ def stories(channel, max_files=None):
 
 # the addresses -----------------------------------------------------------------------------------
 
+def story_of_session(info, meta):
+    """The id of the story of a session on the bus, or None. info: its flow.json or None; meta: its
+    session.json. A decision model has no `step`: its meta names the story of its event in `story`,
+    and the one of a prompt in `budget_story` only."""
+    if decidelaunch.is_decide(meta):
+        story = meta.get('story') or meta.get('budget_story')
+        return str(story) if story else None
+    return simplestory.story_of(info, meta)
+
+
 def part_of(info, meta):
     """The part of the address of a session. info: its flow.json or None; meta: its session.json."""
-    if decidelaunch.is_decide(meta):  # it has no `step` in its meta
-        return str(meta.get('story') or FLOW)
     design = meta.get('mode') in DESIGN_MODES  # the kind of a design session is `plan`
-    return simplestory.story_of(info, meta) or (conductrec.DESIGN if design else FLOW)
+    return story_of_session(info, meta) or (conductrec.DESIGN if design else FLOW)
 
 
 def _by_hand(flow):

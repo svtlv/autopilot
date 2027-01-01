@@ -78,8 +78,6 @@ def _side_main(folder, args):
     """Run the command line args of a side task with the task folder; the exit code."""
     try:
         request = {'text': None, 'to': None, 'everywhere': False, **busshim.parse(args)}
-        if len(outbox.request(**request)) > outbox.MAX_BYTES:  # the limit of an outbox entry
-            raise busshim.Refused(f'The text is too long. {busshim.GO_ON}')
     except busshim.Refused as exc:
         print(exc)
         return 2
