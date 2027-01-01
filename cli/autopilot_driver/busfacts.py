@@ -26,7 +26,8 @@ Rules:
 - A story that never started gets no fact, and so does one that ended before its record had a trail
   (an older CLI): it is no news.
 - `sync` reads Git only when a fact is due, or when the story got another work place. `refresh` reads it
-  at each call for a live story. A read that fails keeps the values of the live record.
+  at each call for a live story. A read that fails keeps the values of the live record. No read takes
+  the index lock of the folder (`_diff`): an agent works there.
 - Each write of a live record holds LOCK. With it, the writer reads the records and `bus.json` again: so
   no late write brings back the record of a story that ended.
 - After a good read of the files of a live story, the driver compares them with the other live records
@@ -47,7 +48,9 @@ Layer: it imports `busoverlap`, `busstore`, `common`, `conductrec`, `flowdone`, 
 import contextlib
 import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 from typing import NamedTuple, Optional
 
 from . import (
@@ -186,9 +189,10 @@ def owed(mark, story):
 
 # what Git says -----------------------------------------------------------------------------------
 
-def _git(folder, *argv):
+def _git(folder, *argv, env=None):
     """The output of a Git read in folder, or None."""
-    code, out = common.run_quiet(['git', *argv], cwd=str(folder), timeout=GIT_S, stderr=False)
+    code, out = common.run_quiet(['git', *argv], cwd=str(folder), timeout=GIT_S, stderr=False,
+                                 env=env)
     return out if code == 0 else None
 
 
@@ -205,13 +209,33 @@ def _known(folder, names):
         if _git(folder, 'rev-parse', '--verify', '-q', f'{name}^{{commit}}')]
 
 
-def _in_merge(folder):
-    """True while a merge is open in the checkout folder. MERGE_HEAD is a file of its Git folder, which
-    the file `.git` of a linked worktree names: this read needs no process."""
+def _git_dir(folder):
+    """The Git folder of the checkout folder, which the file `.git` of a linked worktree names: this
+    read needs no process."""
     git_dir = Path(folder) / '.git'
     if git_dir.is_file():
         git_dir = Path(folder, os.fsdecode(git_dir.read_bytes()).partition('gitdir:')[2].strip())
-    return (git_dir / 'MERGE_HEAD').exists()
+    return git_dir
+
+
+def _in_merge(folder):
+    """True while a merge is open in the checkout folder."""
+    return (_git_dir(folder) / 'MERGE_HEAD').exists()
+
+
+def _diff(folder, since):
+    """The tracked files that differ from the commit since, as `git diff` prints them, or None.
+
+    `git diff` takes `index.lock` and writes the index again when a file has a new time only. An agent
+    works in this folder, and its `git add` or `git commit` would fail then. So Git reads a copy of the
+    index. With no refresh at all (`diff.autoRefreshIndex`), it would list each such file."""
+    with tempfile.TemporaryDirectory(prefix='ap-index-') as tmp:
+        index = Path(tmp) / 'index'
+        with contextlib.suppress(FileNotFoundError):  # no index: an empty one for Git too
+            # copy2 keeps the time: Git reads the text of each file that is as new as the index
+            shutil.copy2(_git_dir(folder) / 'index', index)
+        return _git(folder, 'diff', '--name-only', '--no-renames', '-z', since, '--',
+                    env={**os.environ, 'GIT_INDEX_FILE': str(index)})
 
 
 def _changed(folder, bases):
@@ -221,7 +245,7 @@ def _changed(folder, bases):
     and no commit has them in its history yet."""
     bases = _known(folder, bases)
     since = bases and _git(folder, 'merge-base', 'HEAD', *bases) or 'HEAD'
-    tracked = _git(folder, 'diff', '--name-only', '--no-renames', '-z', since, '--')
+    tracked = _diff(folder, since)
     new = _git(folder, 'ls-files', '--others', '--exclude-standard', '-z')
     return None if tracked is None or new is None or _in_merge(folder) \
         else list(dict.fromkeys([*_names(tracked), *_names(new)]))

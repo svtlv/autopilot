@@ -330,7 +330,7 @@ class LostReads(Records):
         super().setUp()
         self.answers = {'diff': 'done.py\0', 'ls-files': 'new.py\0', 'rev-parse': SHA,
                         'symbolic-ref': 'story-1'}
-        self.git.side_effect = lambda _folder, name, *_: self.answers.get(name)
+        self.git.side_effect = lambda _folder, name, *_, **_env: self.answers.get(name)
         self.flow(steps={'1': {'state': 'running', 'worktree': str(self.repo), 'base': 'main'}})
         self.stages('1', 'plan')
         self.sync()
@@ -371,7 +371,7 @@ class TwoStories(Records):
     def setUp(self):
         super().setUp()
         self.files = {'diff': 'docs/plans/p.md\0a.py\0', 'ls-files': ''}
-        self.git.side_effect = lambda _folder, name, *_: self.files.get(name)
+        self.git.side_effect = lambda _folder, name, *_, **_env: self.files.get(name)
         self.flow(steps={'1': {'state': 'running', 'worktree': str(self.repo), 'base': 'main'}})
         self.place = self.tmp / 'other'
         self.place.mkdir()
@@ -906,6 +906,18 @@ class Work(Case):
             with self.subTest(bases):
                 self.assertEqual(sorted(busfacts._changed(self.repo, bases)), files)
                 self.assertEqual(sorted(busfacts._own_files(self.repo, bases, 'work')), files)
+
+    def test_the_read_leaves_the_index_to_the_agent(self):
+        folder = self.tmp / 'linked'
+        git(self.repo, 'worktree', 'add', '-q', '-b', 'story-1', str(folder))
+        self.assertTrue((folder / '.git').is_file())
+        (folder / 'staged.py').write_text('text\n', encoding='utf-8')
+        git(folder, 'add', '--', 'staged.py')
+        os.utime(folder / 'base.py', (1, 1))  # a new time, the same text: Git would note it
+        index = self.repo / '.git' / 'worktrees' / 'linked' / 'index'
+        before = index.read_bytes(), index.stat().st_mtime_ns
+        self.assertEqual(busfacts._changed(folder, []), ['staged.py'])
+        self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
 
     def test_a_push_only_run_has_no_request(self):
         git(self.repo, 'switch', '-qc', 'pushed')

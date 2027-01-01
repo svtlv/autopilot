@@ -5868,6 +5868,8 @@ end of the story. In the checkout of a SIMPLE flow, a file that is the same as a
 start of the flow is not in it: `baseline` of `flow.json` holds the files that had
 changes then, and `start_commit` the commit. So the older commits of a feature branch are
 no work of the flow, in the live record and in the end fact.
+This read uses a copy of the Git index (`busfacts._diff`). So it never takes `index.lock`
+in a folder where an agent works.
 
 Rules of the read while a session works:
 
