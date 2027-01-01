@@ -183,6 +183,6 @@ conductor (stage change) ┴─► read Git ─► live record ─► compare wi
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] Check that a test gives two stories with one common file one overlap message each.
-- [ ] Check that two flows of one checkout end `done` in both answer orders.
-- [ ] Run `python3 scripts/run_tests.py --all`. Fix a failure and run only its file again.
+- [x] Check that a test gives two stories with one common file one overlap message each.
+- [x] Check that two flows of one checkout end `done` in both answer orders.
+- [x] Run `python3 scripts/run_tests.py --all`. Fix a failure and run only its file again.
