@@ -52,7 +52,7 @@
   - Prompts and plans: `plancmd.start_plan`, `designsession.start_create`, `layout.ensure_safety_rules`, `sessions.launch_session`
 - Related patterns: the fixed frame of `buscli`, the outbox rules that follow `decidejob.read_plain`, the safety section of `layout`.
 - Dependencies: Story 1 (merged). Standard library only.
-- Epic: `docs/designs/20261231-give-all-autopilot-agents-a-team-chat.md` ("Read rules", "Rules for an agent", "Security", "Story 3").
+- Epic: `docs/designs/completed/20261231-give-all-autopilot-agents-a-team-chat.md` ("Read rules", "Rules for an agent", "Security", "Story 3").
 - Versions: CLI stays 1.5.0. The plugin goes from 2.28.0 to 2.29.0, because `driver.md` changes.
 
 ### Answers to the open questions

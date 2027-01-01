@@ -53,7 +53,7 @@
   - `busagent.Agent` holds the limits, the filter and the read mark.
   - `busfacts.sync` posts only the facts that `bus.json` does not have.
 - Dependencies: Stories 2 and 3 are merged. Standard library only.
-- Epic: `docs/designs/20261231-give-all-autopilot-agents-a-team-chat.md` ("Read rules", "Rules for an agent", "Security", "Story 4").
+- Epic: `docs/designs/completed/20261231-give-all-autopilot-agents-a-team-chat.md` ("Read rules", "Rules for an agent", "Security", "Story 4").
 - Versions: CLI stays 1.5.0. The plugin goes from 2.29.0 to 2.30.0.
 - Size limits (600 lines): `control.py` has 599 lines and `busfacts.py` has 598. Add no line to `control.py`. Split `busfacts.py` first.
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 5 of `docs/designs/20261231-give-all-autopilot-agents-a-team-chat.md`. The plugin gets a `PostToolUse` hook. The hook shows a new message to an agent during a task.
+This plan is Story 5 of `docs/designs/completed/20261231-give-all-autopilot-agents-a-team-chat.md`. The plugin gets a `PostToolUse` hook. The hook shows a new message to an agent during a task.
 
 **Goal:** an agent sees a direct, overlap or owner message in the same task. `doctor` says when the hook does not run.
 
