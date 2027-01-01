@@ -419,6 +419,24 @@ class Overlap(TwoStories):
         self.other(name='my/plans/p.md')
         self.assertEqual(self.told(), [])
 
+    def test_the_config_copies_of_the_driver_are_no_work_of_a_story(self):
+        place, configs = self.tmp / 'story', ['.ralphex/config', '.ralphex/scripts/codex.sh']
+        for folder in (self.repo, place):
+            (folder / '.ralphex' / 'scripts').mkdir(parents=True)
+            for name in configs:
+                (folder / name).write_text('# text\n', encoding='utf-8')
+        self.step('1', worktree=str(place))
+        self.other(name=configs[0])
+        names = ''.join(f'{name}\0' for name in configs)
+        for files in ({'diff': '', 'ls-files': names},  # the copies of `design worktree`
+                      {'diff': names, 'ls-files': ''}):  # a commit has them: a SIMPLE run worktree
+            with self.subTest(files):
+                self.files = files
+                self.assertEqual((self.told(), self.live()['1']['files']), ([], {}))
+        (place / configs[0]).write_text('# a change of the story\n', encoding='utf-8')
+        self.assertEqual(self.told(), [f'{FLOW}/1', f'{OTHER}/2'])
+        self.assertEqual(list(self.live()['1']['files']), configs[:1])
+
     def test_a_failed_git_read_compares_nothing(self):
         self.assertEqual(self.told(), [])  # the live record has the file now
         self.other()

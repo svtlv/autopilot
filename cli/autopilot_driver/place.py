@@ -273,6 +273,11 @@ def pr_title(plan, branch):
 REPO_CONFIGS = ('.ralphex/config', '.agrouter/config', '.autopilot/config')
 
 
+def is_config(name):
+    """True for a repository config or a runner script: the driver copies it into each new worktree."""
+    return name in REPO_CONFIGS or name.startswith('.ralphex/scripts/')
+
+
 def worktree_plan(repo, plan, branch, path=None, baseline=None, leave=None):
     """What run --new-worktree changes, computed once before anything changes (journal data).
 
@@ -312,8 +317,7 @@ def worktree_plan(repo, plan, branch, path=None, baseline=None, leave=None):
         state, move, keep, left = (changes[k] for k in ('state', 'move', 'keep', 'left'))
     else:
         state = dirty_snapshot(repo)
-    wanted = [rel] + ([] if has_branch else [
-        c for c in state if c in REPO_CONFIGS or c.startswith('.ralphex/scripts/')])
+    wanted = [rel] + ([] if has_branch else [c for c in state if is_config(c)])
     wanted = list(dict.fromkeys(wanted + move + keep))
     return {'target': str(target), 'base': base, 'plan_rel': rel, 'reused': False,
             'has_branch': has_branch, 'dirty': {p: state[p] for p in wanted if p in state},
@@ -380,8 +384,7 @@ def move_to_worktree(step, repo, branch, data, guard, extra=None, record=None):
 
     files = step('copy', copy)
     paths = files['copied'] + files['removed']
-    extra = [p for p in paths if p != rel and p not in REPO_CONFIGS
-             and not p.startswith('.ralphex/scripts/')]
+    extra = [p for p in paths if p != rel and not is_config(p)]
     msg = f'add plan and flow changes: {branch}' if extra else f'add plan: {branch}'
 
     def commit():

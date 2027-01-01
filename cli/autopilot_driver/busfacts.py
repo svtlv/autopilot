@@ -34,6 +34,8 @@ Rules:
   of the channel (`_compare`). It skips a story that ended or stopped, as the records of its flow say,
   and one that works in the same folder: Git cannot tell which of the two wrote a file. A plan file
   does not count. A kill before the compare loses it: the next read of the files compares again.
+- The driver copies the repository configs into each worktree. Such a copy is no work of the story:
+  one with no commit (`_changed`), or one that equals the file of the checkout (`_live_record`).
 
 `bus.json` of the flow folder (in the state mirror) holds {stories: {story id: mark}, fault}:
 
@@ -240,15 +242,16 @@ def _diff(folder, since):
 
 def _changed(folder, bases):
     """The files that differ from the newest commit that `HEAD` shares with one of bases, and the
-    untracked ones; None when Git cannot say it. With no such commit, only the files with no commit.
-    With an open merge, Git cannot say it: the files that the merge brings are no work of the story,
-    and no commit has them in its history yet."""
+    untracked ones with no config; None when Git cannot say it. With no such commit, only the files
+    with no commit. With an open merge, Git cannot say it: the files that the merge brings are no work
+    of the story, and no commit has them in its history yet."""
     bases = _known(folder, bases)
     since = bases and _git(folder, 'merge-base', 'HEAD', *bases) or 'HEAD'
     tracked = _diff(folder, since)
     new = _git(folder, 'ls-files', '--others', '--exclude-standard', '-z')
     return None if tracked is None or new is None or _in_merge(folder) \
-        else list(dict.fromkeys([*_names(tracked), *_names(new)]))
+        else list(dict.fromkeys([*_names(tracked),
+                                 *(name for name in _names(new) if not place.is_config(name))]))
 
 
 def _own_files(repo, bases, head):
@@ -325,6 +328,10 @@ def _live_record(info, story, work, old, started):
             before = info.get('baseline') or {}
             names = [name for name in names if name not in before
                      or worktree.file_state(Path(folder) / name) != before[name]]
+        elif info.get('repo'):  # a config copy that an agent or the driver committed
+            names = [name for name in names if not place.is_config(name)
+                     or worktree.file_state(Path(folder) / name)
+                     != worktree.file_state(Path(info['repo']) / name)]
         # the old record has the names as the bus stores them: `[hidden]` for one with a secret
         stored = busstore.safe_names(names, info.get('repo'))
         seen = {name: seen.get(old_name, t) for name, old_name in zip(names, stored)}

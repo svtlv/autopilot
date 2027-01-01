@@ -15,7 +15,7 @@ from .design import (
 from .flows import (
     FlowError, edit_flow, ready_steps, require_flow, run_flow_command, set_design)
 from .gitlock import git_lock, require_launch
-from .place import REPO_CONFIGS, copy_into_worktree, sibling_path
+from .place import copy_into_worktree, is_config, sibling_path
 from .remotes import remote_sha
 from .steps import (
     EPIC_PREFIX, begin_op, check_epic_branch, commit_on, copy_configs, design_slug, epic_lock,
@@ -80,10 +80,6 @@ def parsed(folder, *argv):
     if code != 0:
         raise FlowError(f'git {argv[0]} failed in {folder}: {out.strip()[-300:]}')
     return out
-
-
-def is_config(name):
-    return name in REPO_CONFIGS or name.startswith('.ralphex/scripts/')
 
 
 def flow_changes(flow, repo, rel):
