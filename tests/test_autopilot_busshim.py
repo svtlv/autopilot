@@ -277,10 +277,10 @@ class ShimFiles(Case):
 
     def test_a_lost_shim_comes_back_with_the_command_when_the_run_has_an_outbox(self):
         run = self.dir / 'run'
-        me = SimpleNamespace(run_tmp=run, sdir=self.dir / self.SESSION)
+        me = SimpleNamespace(run_tmp=run, sdir=self.dir / self.SESSION, bus=None)
         SurviveMixin.rewrite_shims(me)
         self.assertEqual(sorted(os.listdir(run / 'bin')), sorted(sessions.shim_files()))
-        (run / 'outbox').mkdir()
+        me.bus = SimpleNamespace(box=SimpleNamespace(path=str(run / 'outbox')))
         SurviveMixin.rewrite_shims(me)
         self.assertEqual(sorted(os.listdir(run / 'bin')), sorted(sessions.shim_files(self.path)))
         with mock.patch.object(sessions.common, 'write_text_atomic') as write:

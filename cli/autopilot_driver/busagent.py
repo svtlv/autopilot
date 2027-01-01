@@ -29,13 +29,14 @@ shows old messages again. A session with no `flow.json` keeps it in memory.
     t       each message before this time is read
     ids     the read messages from this time on
 
-Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `conductrec`, `flows`, `notify`,
-`simplestory` and `termtext`. `supervisor.bus` imports it.
+Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `conductrec`, `events`, `flows`,
+`notify`, `simplestory` and `termtext`. `supervisor.bus` imports it.
 """
 import json
 
 from . import busfacts, busstore, busview, common, conductrec, flows, notify, simplestory
 from .busview import SHOWN
+from .events import DESIGN_MODES
 from .termtext import brief, count, plain
 
 MARK = 'bus-read-{}.json'  # in the flow folder
@@ -55,7 +56,7 @@ class Refused(ValueError):
 
 def part_of(info, meta):
     """The part of the address of a session. info: its flow.json or None; meta: its session.json."""
-    design = str(meta.get('kind')).startswith(conductrec.DESIGN)  # also a review of the design
+    design = meta.get('mode') in DESIGN_MODES  # the kind of a design session is `plan`
     return simplestory.story_of(info, meta) or (conductrec.DESIGN if design else busview.FLOW)
 
 

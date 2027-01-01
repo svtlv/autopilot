@@ -377,7 +377,8 @@ class Address(Case):
         epic, simple = {'kind': 'complex', 'steps': {'2a': {}}}, {'kind': 'simple'}
         for info, meta, part in (
                 (epic, {'kind': 'run', 'step': '2a'}, '2a'), (epic, {'kind': 'plan', 'step': '2a'}, '2a'),
-                (epic, {'kind': 'design'}, 'design'), (epic, {'kind': 'design-review'}, 'design'),
+                (epic, {'kind': 'plan', 'mode': 'design'}, 'design'),
+                (epic, {'kind': 'plan', 'mode': 'design-review'}, 'design'),
                 (simple, {'kind': 'plan'}, 'simple'), (simple, {'kind': 'run'}, 'simple'),
                 (epic, {'kind': 'run'}, 'flow'), (None, {'kind': 'run'}, 'flow')):
             with self.subTest(info=info, meta=meta):

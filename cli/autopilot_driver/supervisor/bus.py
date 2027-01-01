@@ -159,11 +159,15 @@ class BusMixin:
             self.bus_fault(exc)
 
     def save_read_marks(self, bus):
-        """Move the read mark for each answer that an agent took. An answer that stays moves none."""
+        """Move the read mark for each answer that an agent took. An answer that stays moves none. A
+        mark that cannot be saved is lost: it shows old messages again, and it stops no request."""
         for rid, (mark, _) in list(bus.given.items()):
             if not bus.box.has_answer(rid):
-                bus.agent.save(mark)
                 del bus.given[rid]
+                try:
+                    bus.agent.save(mark)
+                except OSError as exc:
+                    self.bus_fault(exc)
 
     def answer_requests(self, bus):
         """Answer each request of the outbox, the oldest first."""

@@ -1466,12 +1466,13 @@ class SupervisorUnits(unittest.TestCase):
         self.assertEqual([(r['category'], r['error']) for r in state['restarts']],
                          [('transient', error)])
 
-    def fail_first_read(self):
+    def fail_first_read(self, after_s=0):
         """The reader of the first attempt raises at its first text, with the text in the error."""
         real = self.sup.take_output
 
         def take_output(text, attempt):
             if attempt == 1:
+                time.sleep(after_s)
                 raise RuntimeError(text)
             real(text, attempt)
 
@@ -1489,14 +1490,25 @@ class SupervisorUnits(unittest.TestCase):
         self.assertNotIn('text of the runner', errors)
 
     def test_a_reader_that_raises_is_no_success_after_exit_code_0(self):
-        self.fail_first_read()
+        self.fail_first_read(after_s=1.5)  # the runner exited before
         self.run_with("print('the last line')", 'pass')
         self.assert_one_restart(failure.READER_FAILED)
 
+    def test_the_wait_for_the_last_lines_has_an_end(self):
+        ended = threading.Event()  # a process that the runner left behind holds the pipe open
+        self.addCleanup(ended.set)
+        self.sup.reading = threading.Thread(target=ended.wait, args=(30,), daemon=True)
+        self.sup.reading.start()
+        with unittest.mock.patch.object(failure, 'READER_WAIT_S', 0.1):
+            self.sup.drain_reader()
+        self.assertTrue(self.sup.reading.is_alive())
+        self.assertIsNone(self.sup.lost_reader())
+
     def test_a_runner_that_goes_on_after_its_output_ended_starts_again(self):
-        with unittest.mock.patch.object(failure, 'READER_WAIT_S', 0.5):
+        # the second one lives on for some looks of the loop, but it ends in time
+        with unittest.mock.patch.object(failure, 'READER_WAIT_S', 3):
             self.run_with('import os, time; os.close(1); os.close(2); time.sleep(60)',
-                          'import os, time; os.close(1); os.close(2); time.sleep(0.1)')
+                          'import os, time; os.close(1); os.close(2); time.sleep(1)')
         self.assert_one_restart(failure.OUTPUT_ENDED)
 
     def test_a_read_error_counts_for_its_own_attempt_only(self):

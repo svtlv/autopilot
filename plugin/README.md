@@ -979,6 +979,7 @@ the merge of the final pull request.
 | A SIMPLE flow with "push only" or "keep it local" | The branch and the worktree are the result of the flow. They stay. |
 | A branch or worktree stays | The final report gives the reason and your step. The driver keeps work that is not merged, files that are not committed, a folder that a session or another flow uses, and all that it did not make itself. |
 | Tests of a plan | Each run adds a safety rules section to the plan. The runner gets a throwaway state folder, so a test cannot delete the live state by its variable. |
+| Team chat rules in a plan | A new run also adds the section `## Team chat rules (autopilot)` above the first task, and the commit of the plan holds it (CLI 1.5.0 or newer). It is fixed text with no checkbox. A resumed run does not add it. |
 
 ## The End of a Flow
 

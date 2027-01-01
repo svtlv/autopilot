@@ -584,7 +584,7 @@ def cmd_shim(args):
     sdir = Path(args.sdir)  # the shim holds it: the runner environment does not
     if args.name == 'fzf':
         rest = list(args.rest)
-        prompt = ''.join(rest[rest.index('--prompt') + 1:][:1]) if '--prompt' in rest else ''
+        prompt = next((value for name, value in zip(rest, rest[1:]) if name == '--prompt'), '')
         options = sys.stdin.read()
         common.write_text_atomic(sdir / 'fzf-options.txt', options)
         common.write_text_atomic(sdir / 'fzf-question.txt', prompt)

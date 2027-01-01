@@ -244,6 +244,17 @@ class Environment(Case):
         line, = self.errors.getvalue().splitlines()
         self.assertIn('OSError (No space left on device)', line)
 
+    def test_an_outbox_that_no_thread_serves_gives_no_command(self):
+        sup = self.supervisor('2')
+        busmodule.threading.Thread.return_value.start.side_effect = RuntimeError('no new thread')
+        with mock.patch.object(outbox.Outbox, 'close', autospec=True,
+                               side_effect=outbox.Outbox.close) as close:
+            self.assertNotIn('AUTOPILOT_BUS_DIR', sup.runner_env())
+        close.assert_called_once()
+        shutil.rmtree(sup.run_tmp / 'bin')
+        sup.rewrite_shims()  # after a loss of the state folder
+        self.assertEqual(sorted(os.listdir(sup.run_tmp / 'bin')), sorted(sessions.shim_files()))
+
 
 class Requests(Case):
     def state_files(self):
@@ -393,6 +404,57 @@ class Requests(Case):
         lines = self.errors.getvalue().splitlines()
         self.assertEqual(len(lines), 2, lines)
         self.assertNotIn(SECRET, self.errors.getvalue())
+
+    def test_a_search_goes_through_the_supervisor(self):
+        self.post('alpha is here')
+        self.post('alpha is there', channel='/other/.git')
+        own = self.command('read', '--search', 'alpha')
+        self.assertIn('alpha is here', own)
+        self.assertNotIn('alpha is there', own)
+        everywhere = self.command('read', '--search', 'alpha', '--all')
+        self.assertIn('alpha is here', everywhere)
+        self.assertIn('alpha is there', everywhere)
+
+    def test_a_mark_that_cannot_be_saved_stops_no_request(self):
+        self.direct('which reader?')
+        self.command('read')
+        self.request('say', 'last words')
+        with mock.patch.object(busagent.Agent, 'save', side_effect=OSError(28, 'full')):
+            self.sup.remove_runner_folder()  # the last pass: no later one can post the message
+        self.assertIn((ME, None, 'last words'), self.log())
+        self.assertIsNone(self.mark())
+
+    def test_an_answer_that_cannot_be_written_moves_no_mark(self):
+        self.direct('which reader?')
+        self.request('read')
+        with mock.patch.object(outbox._Folder, 'write', side_effect=OSError(28, 'full')):
+            self.one_pass(refresh=False)
+        self.one_pass(refresh=False)
+        self.assertIsNone(self.mark())
+        self.assertIn('which reader?', self.command('read'))
+
+    def test_a_failed_post_is_tried_again_at_the_end(self):
+        self.request('say', 'one')
+        with mock.patch.object(busstore, 'post', side_effect=OSError(28, 'full')):
+            self.one_pass(refresh=False)
+        self.sup.remove_runner_folder()
+        self.assertEqual(self.log(), [(ME, None, 'one')])
+
+    def test_a_helper_that_ends_the_process_does_not_end_the_thread(self):
+        with mock.patch.object(busagent.Agent, 'of_session', side_effect=SystemExit(1)):
+            self.one_pass()
+        with mock.patch.object(busagent.Agent, 'who', side_effect=SystemExit(1)):
+            self.assertEqual(self.command('who').strip(), busshim.NO_CHAT)
+        self.assertIn('Your address', self.command('who'))
+
+    def test_a_thread_that_still_works_at_the_end_keeps_the_outbox(self):
+        self.request('say', 'one')
+        bus = self.sup.bus
+        bus.thread.is_alive.return_value = True
+        self.addCleanup(bus.box.close)
+        self.sup.close_bus()
+        self.assertEqual(self.log(), [])
+        self.assertEqual(len(bus.box.requests()), 1)  # it is open, and nobody took the request
 
     def test_a_lost_record_is_left_to_the_loss_check(self):
         self.sup.start_watch()

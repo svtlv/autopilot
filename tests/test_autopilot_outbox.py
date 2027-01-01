@@ -285,6 +285,13 @@ class WindowsExchange(Exchange):
             self.box.write(outbox.NEW, 'text')
         self.assertEqual((self.path / 'new').read_text(), 'text')
 
+    def test_a_target_that_stays_held_is_an_error(self):
+        before = files(self.path)
+        with mock.patch.object(outbox.os, 'replace', side_effect=PermissionError(13, 'held')), \
+                mock.patch.object(outbox, 'time', mock.Mock()), self.assertRaises(PermissionError):
+            self.box.write(outbox.NEW, 'text')
+        self.assertEqual(files(self.path), before)
+
     @staticmethod
     def fail_first(errors, real, *args, **kwargs):
         if errors:

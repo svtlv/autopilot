@@ -13,7 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import common, outbox
+from .. import common
 from ..common import log_decision
 from ..sessions import shim_files, write_shims
 
@@ -136,10 +136,10 @@ class SurviveMixin:
         """The shims are outside the state folder: write them again only when they are gone."""
         if self.run_tmp is None:
             return
-        bindir, bus = self.run_tmp / 'bin', self.run_tmp / outbox.FOLDER
-        bus = bus if bus.is_dir() else None  # a run with no outbox has no bus command
-        if not all((bindir / name).is_file() for name in shim_files(bus)):
-            write_shims(self.sdir, bindir, bus)
+        bindir = self.run_tmp / 'bin'
+        box = self.bus and self.bus.box.path  # a run with no served outbox has no bus command
+        if not all((bindir / name).is_file() for name in shim_files(box)):
+            write_shims(self.sdir, bindir, box)
 
     def give_up_state(self, exc):
         """The state folder cannot be written again: stop the runner cleanly."""
