@@ -208,23 +208,23 @@
 - Modify: `tests/autopilot_fence.py`, `tests/test_autopilot_buscli.py`, `tests/test_autopilot_bus_scenario.py`
 - Create: `tests/test_autopilot_busrules.py`
 
-- [ ] `busrules.py` holds only fixed text: the rules of the epic ("Rules for an agent") and the commands.
-- [ ] The text also says to go on when the command is missing or fails.
-- [ ] The shim is in the folder `bin` beside the outbox. The prompt line says this in words and names `AUTOPILOT_BUS_DIR`, with no path form.
-- [ ] The plan section gives one path form for each shell. POSIX and Git Bash: `"$AUTOPILOT_BUS_DIR/../bin/autopilot-bus"`. PowerShell: `& "$env:AUTOPILOT_BUS_DIR\..\bin\autopilot-bus.cmd"`. cmd: `"%AUTOPILOT_BUS_DIR%\..\bin\autopilot-bus.cmd"`.
-- [ ] The Windows text says to give the text on standard input in cmd and PowerShell.
-- [ ] The prompt text is one line with no `"`, `%`, `<`, `>`, `|` or `&`, because a batch runner passes it through `cmd.exe`.
-- [ ] `cmd.exe` takes 8,191 characters at most, and the prompt already holds the story brief. So the prompt line has 500 characters at most: the main rules and the command names. The plan section holds the full rules.
-- [ ] On Windows, leave the line out when the prompt with it is over 7,500 characters, so the bus never stops a run.
-- [ ] Add the prompt text to the planner prompt and to the design prompt, before `OWNER_PARTS`. Each prompt still ends with `OWNER_PARTS`. The session target stays the same.
-- [ ] Add the section `## Team chat rules (autopilot)` above the first task at the start of a new run only. Share the insert code with `ensure_safety_rules`. A resume adds nothing.
-- [ ] `AP bus say` refuses when `AUTOPILOT_AGENT` is set, or when its input or output is not a terminal.
-- [ ] The test fence removes `AUTOPILOT_AGENT` and `AUTOPILOT_BUS_DIR`, because an agent can run the tests. The terminal check is one function of `buscli.py`, and the tests replace it. Add no environment variable that skips the check.
-- [ ] `tests/test_autopilot_bus_scenario.py` runs `AP bus say` in a subprocess with no terminal. Change these calls to a `python -c` start that replaces the check and then calls `cli.main`. Keep the folder, the environment, the exit code and the JSON answer.
-- [ ] Tests: the prompts hold the rules one time, a resume keeps the same argv and plan, and review sessions get no rules.
-- [ ] Tests: the length of the prompt line, and no line in a too long prompt on Windows (fake `WINDOWS`).
-- [ ] Tests: `AP bus say` refuses with the mark and with no terminal.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot tests.test_autopilot_mirror tests.test_autopilot_v2 tests.test_autopilot_bus_scenario`. All tests must pass before Task 6.
+- [x] `busrules.py` holds only fixed text: the rules of the epic ("Rules for an agent") and the commands.
+- [x] The text also says to go on when the command is missing or fails.
+- [x] The shim is in the folder `bin` beside the outbox. The prompt line says this in words and names `AUTOPILOT_BUS_DIR`, with no path form.
+- [x] The plan section gives one path form for each shell. POSIX and Git Bash: `"$AUTOPILOT_BUS_DIR/../bin/autopilot-bus"`. PowerShell: `& "$env:AUTOPILOT_BUS_DIR\..\bin\autopilot-bus.cmd"`. cmd: `"%AUTOPILOT_BUS_DIR%\..\bin\autopilot-bus.cmd"`.
+- [x] The Windows text says to give the text on standard input in cmd and PowerShell.
+- [x] The prompt text is one line with no `"`, `%`, `<`, `>`, `|` or `&`, because a batch runner passes it through `cmd.exe`.
+- [x] `cmd.exe` takes 8,191 characters at most, and the prompt already holds the story brief. So the prompt line has 500 characters at most: the main rules and the command names. The plan section holds the full rules.
+- [x] On Windows, leave the line out when the prompt with it is over 7,500 characters, so the bus never stops a run.
+- [x] Add the prompt text to the planner prompt and to the design prompt, before `OWNER_PARTS`. Each prompt still ends with `OWNER_PARTS`. The session target stays the same.
+- [x] Add the section `## Team chat rules (autopilot)` above the first task at the start of a new run only. Share the insert code with `ensure_safety_rules`. A resume adds nothing.
+- [x] `AP bus say` refuses when `AUTOPILOT_AGENT` is set, or when its input or output is not a terminal.
+- [x] The test fence removes `AUTOPILOT_AGENT` and `AUTOPILOT_BUS_DIR`, because an agent can run the tests. The terminal check is one function of `buscli.py`, and the tests replace it. Add no environment variable that skips the check.
+- [x] `tests/test_autopilot_bus_scenario.py` runs `AP bus say` in a subprocess with no terminal. Change these calls to a `python -c` start that replaces the check and then calls `cli.main`. Keep the folder, the environment, the exit code and the JSON answer.
+- [x] Tests: the prompts hold the rules one time, a resume keeps the same argv and plan, and review sessions get no rules.
+- [x] Tests: the length of the prompt line, and no line in a too long prompt on Windows (fake `WINDOWS`).
+- [x] Tests: `AP bus say` refuses with the mark and with no terminal.
+- [x] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot tests.test_autopilot_mirror tests.test_autopilot_v2 tests.test_autopilot_bus_scenario`. All tests must pass before Task 6.
 
 ### Task 6: Verify the acceptance criteria
 

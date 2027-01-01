@@ -2,7 +2,7 @@
 
     bus [filters] [--follow] ─► catch up ─► the log ─► filters ─► one framed block, one line each
     bus who ──────────────────► endpass.look, catch up ─► live board + flow records ─► the live stories
-    bus say [--to ADDRESS] ───► check the address ─► busstore.post (secret filter) ─► one JSON line
+    bus say [--to ADDRESS] ───► a person? ─► check the address ─► busstore.post ─► one JSON line
 
 Note: the bus is a view of the flow records, so each read first posts the facts that a kill lost
 (`busfacts.sync` for each flow of a live record). It changes no record of a flow. `who` and
@@ -10,19 +10,24 @@ Note: the bus is a view of the flow records, so each read first posts the facts 
 
 - The frame, the line of a message, the live stories and the check of an address are in `busview`: an
   agent has the same ones. A message is untrusted text, so each value there is safe on one line.
+- `say` posts as the owner. So it refuses in the environment of an agent (`hostenv.AGENT_ENV`), and
+  when its input or its output is no terminal: a tool of an agent has none by default. An agent posts
+  with `autopilot-bus`. No variable and no option skips the check.
 - `say` posts to the channel of the current repository. `say --to` posts to the channel of the
   flow of the address, so it works in each folder.
 - A problem of the bus and a refused secret end the command with one `error` line. It holds the
   class of the secret only.
 
-Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `endpass`, `flows` and `termtext`. Only
-`cli` imports it.
+Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `endpass`, `flows`, `hostenv` and
+`termtext`. Only `cli` imports it.
 """
 import argparse
 import contextlib
+import os
+import sys
 import time
 
-from . import busfacts, busstore, busview, common, endpass, flows
+from . import busfacts, busstore, busview, common, endpass, flows, hostenv
 from .busview import OWNER, SHOWN
 from .termtext import plain
 
@@ -60,8 +65,8 @@ def add_parser(sub):
     s.add_argument('--here', action='store_true', default=argparse.SUPPRESS,
                    help='only the stories of this repository')
     s.set_defaults(fn=cmd_who)
-    s = cmds.add_parser('say', description='post a message as the owner, to the channel of this '
-                                           'repository or to one address')
+    s = cmds.add_parser('say', description='post a message as the owner, from a terminal, to the '
+                                           'channel of this repository or to one address')
     s.add_argument('--to', metavar='ADDRESS',
                    help='<flow>/<part>: a story id, simple, design, epic, flow or a side task s<N>')
     s.add_argument('text', nargs='?', metavar='TEXT',
@@ -162,8 +167,26 @@ def _target(address):
     return busview.target(address)
 
 
+def at_terminal():
+    """True when the input and the output of the command are a terminal, so a person can be there."""
+    return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout))
+
+
+def _refuse_agent():
+    """Raise when an agent can be the one that posts: each reader takes the author as the owner."""
+    if hostenv.AGENT_ENV in os.environ:
+        raise flows.FlowError('only the owner posts with this command: an agent posts with '
+                              '`autopilot-bus say`')
+    if not at_terminal():
+        hint = '. A window of Git Bash can have none: use cmd, PowerShell or Windows Terminal' \
+            if common.WINDOWS else ''
+        raise flows.FlowError('only the owner posts with this command, so its input and its output '
+                              f'must be a terminal{hint}')
+
+
 def _say(texts, to):
     """Post the one text of the owner. The result names the end of a story that reads it too late."""
+    _refuse_agent()
     if len(texts) != 1:
         raise flows.FlowError('give the message as one text in quotes')
     text, = texts

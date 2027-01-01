@@ -6,7 +6,7 @@ this process.
 """
 from pathlib import Path
 
-from . import changes, common, sessions
+from . import busrules, changes, common, sessions
 from .common import die
 from .flows import FlowError, step_description
 from .layout import context_block, detect_layout
@@ -19,6 +19,9 @@ OWNER_PARTS = (
     'true today, what is true after the change, and the risks. Add an ASCII diagram there when it '
     'makes the change easier to understand, with one line **Note:** below it that explains it.')
 
+# `cmd.exe` takes 8,191 characters: the other ones are for the runner, its flags and the quotes
+WINDOWS_PROMPT_CHARS = 7500
+
 
 def plan_prompt(desc, repo, no_context=False):
     """(runner description, session extra): desc plus the context block, unless switched off."""
@@ -28,6 +31,15 @@ def plan_prompt(desc, repo, no_context=False):
     return f'{desc.rstrip()} {context_block(layout)}', {
         'context': {'files': layout['context_files'],
                     'backlog': layout['folders']['backlog']['path']}}
+
+
+def with_chat(prompt, owner_parts):
+    """prompt with the rules of the team chat, then owner_parts. On Windows, a long prompt goes with
+    no rules: the chat never stops a start."""
+    text = f'{prompt} {busrules.PROMPT} {owner_parts}'
+    if common.WINDOWS and len(text) > WINDOWS_PROMPT_CHARS:
+        return f'{prompt} {owner_parts}'
+    return text
 
 
 def start_plan(flow, sid, cli_args=(), max_restarts=None, report=False, desc=None,
@@ -41,9 +53,9 @@ def start_plan(flow, sid, cli_args=(), max_restarts=None, report=False, desc=Non
     of the story. The runner also gets the changes that the story applied (`story_block`), and with
     no conductor at work the open ones too (`take_open`). A simple flow has no story here: its
     caller gives them (block). The target of the session does not hold them: it is an output, and
-    the launcher and the watchdog compare it. The same is true for the request for OWNER_PARTS: it
-    is not in `plan_prompt`, because the design creation uses that text too. The defaults are the
-    ones of `plan`."""
+    the launcher and the watchdog compare it. The same is true for the request for OWNER_PARTS (it
+    is not in `plan_prompt`, because the design creation uses that text too) and for the rules of the
+    team chat (`with_chat`). The defaults are the ones of `plan`."""
     cli_args = list(cli_args)
     sessions.refuse_launch(flow)
     repo = common.git_root()
@@ -64,7 +76,7 @@ def start_plan(flow, sid, cli_args=(), max_restarts=None, report=False, desc=Non
     prompt, extra = plan_prompt(text, repo, no_context)
     result = sessions.start_session('plan', desc, cli_args, max_restarts, flow,
                                     extra={**step_extra, **extra},
-                                    prompt=f'{prompt} {OWNER_PARTS}', report=report)
+                                    prompt=with_chat(prompt, OWNER_PARTS), report=report)
     return result['session']
 
 

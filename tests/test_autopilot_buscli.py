@@ -21,7 +21,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 import test_autopilot_busfacts as busfacts_tests  # noqa: E402  (a name for each class: none runs here)
 from test_autopilot_guard import own_sleep  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    buscli, busfacts, busstore, busview, cli, common, endpass, flows)
+    buscli, busfacts, busstore, busview, cli, common, endpass, flows, hostenv)
 
 FLOW, PR, SHA = busfacts_tests.FLOW, busfacts_tests.PR, busfacts_tests.SHA
 HERE, OTHER = busfacts_tests.CHANNEL, str(Path('/work/shop/.git'))  # HERE: the repository `r`
@@ -31,9 +31,10 @@ PARSER = functools.lru_cache(None)(cli.build_parser)  # one build for all tests:
 class Case(busfacts_tests.Records):
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.object(cli, 'build_parser', PARSER)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(cli, 'build_parser', PARSER),
+                        mock.patch.object(buscli, 'at_terminal', return_value=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.place(HERE)
 
     def place(self, channel):
@@ -281,6 +282,43 @@ class Who(Case):
             self.assertEqual(self.bus('who'), 'No story is live.\n')
         self.assertEqual((seen[0], seen.count('look')), ('look', 1))
         self.assertEqual(self.facts()[-1]['result'], 'blocked')
+
+
+AT_TERMINAL = buscli.at_terminal  # the real check: each `Case` replaces it
+
+
+class OwnerOnly(Case):
+    """An agent cannot post as the owner."""
+
+    def assert_refused(self, *words):
+        count = len(self.facts())
+        for argv in (('hello',), ('--to', f'{FLOW}/1', 'hello'), ()):
+            with self.subTest(argv), mock.patch.object(endpass, 'look') as look:
+                error = self.error('say', *argv)
+                for word in ('only the owner posts', *words):
+                    self.assertIn(word, error)
+                look.assert_not_called()  # it can end a flow
+        self.assertEqual(len(self.facts()), count)
+
+    def test_the_mark_of_an_agent_refuses_also_at_a_terminal(self):
+        self.epic()
+        for value in ('1', ''):
+            with mock.patch.dict(os.environ, {hostenv.AGENT_ENV: value}):
+                self.assert_refused('`autopilot-bus say`')
+                self.assertIn(f'{FLOW}/1', self.bus('who'))  # it can read
+
+    def test_an_input_or_an_output_that_is_no_terminal_refuses(self):
+        self.epic()
+        terminal, pipe = mock.Mock(**{'isatty.return_value': True}), io.StringIO()
+        for windows in (False, True):
+            with mock.patch.object(buscli, 'at_terminal', return_value=False), \
+                    mock.patch.object(common, 'WINDOWS', windows):
+                self.assert_refused('must be a terminal', *['Windows Terminal'] * windows)
+        for stdin, stdout, there in ((terminal, terminal, True), (terminal, pipe, False),
+                                     (pipe, terminal, False), (None, terminal, False)):
+            with mock.patch.object(sys, 'stdin', stdin), mock.patch.object(sys, 'stdout', stdout):
+                found = AT_TERMINAL()
+            self.assertIs(found, there)
 
 
 class Say(Case):

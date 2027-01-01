@@ -1,7 +1,7 @@
 """The docs layout of a repository (designs, plans, backlog, context files) and the layout command."""
 from pathlib import Path
 
-from . import common
+from . import busrules, common
 from .common import die, emit
 from .ini import cli_config_paths, runner_settings
 from .plancheck import TASK_HEADER_RE, scan
@@ -138,17 +138,33 @@ def create_layout(repo):
     return dict(detect_layout(repo), created=created)
 
 
-def lacks_safety_rules(plan):
-    """True when the plan file has no safety section."""
+def lacks_section(plan, heading):
+    """True when the plan file has no section with this heading."""
     plan = Path(plan)
     if not plan.is_file():
         return False
     lines = plan.read_bytes().decode('utf-8', 'surrogateescape').splitlines()
-    return not any(line.rstrip() == SAFETY_HEADING for line in lines)
+    return not any(line.rstrip() == heading for line in lines)
+
+
+def lacks_safety_rules(plan):
+    """True when the plan file has no safety section."""
+    return lacks_section(plan, SAFETY_HEADING)
 
 
 def ensure_safety_rules(plan, root=None):
-    """Put the safety section into the plan, before its first task, once. True when it did.
+    """Put the safety section into the plan (`ensure_section`). True when it did."""
+    return ensure_section(plan, SAFETY_HEADING, SAFETY_RULES, root)
+
+
+def ensure_chat_rules(plan, root=None):
+    """Put the rules of the team chat into the plan (`ensure_section`). True when it did."""
+    return ensure_section(plan, busrules.HEADING, busrules.RULES, root)
+
+
+def ensure_section(plan, heading, rules, root=None):
+    """Put a section with this heading and these rules, one list item for each, into the plan, before
+    its first task, once. True when it did.
 
     root: a folder that the plan must stay in (a story run: its worktree). The plan is resolved
     first and written at its real path, so a link that leads out of root (a link made after the
@@ -161,7 +177,7 @@ def ensure_safety_rules(plan, root=None):
     if root is not None:
         plan = plan.resolve()
         plan.relative_to(Path(root).resolve())  # ValueError: outside the folder
-    if not lacks_safety_rules(plan):
+    if not lacks_section(plan, heading):
         return False
     lines = plan.read_bytes().decode('utf-8', 'surrogateescape').splitlines(keepends=True)
     end = '\r\n' if lines and lines[0].endswith('\r\n') else '\n'
@@ -177,7 +193,7 @@ def ensure_safety_rules(plan, root=None):
         head += end
     if head and not head.endswith(end + end):
         head += end
-    section = end.join([SAFETY_HEADING, '', *(f'- {rule}' for rule in SAFETY_RULES)]) + end
+    section = end.join([heading, '', *(f'- {rule}' for rule in rules)]) + end
     tail = ''.join(lines[at:])
     text = head + section + (end + tail if tail else '')
     common.write_text_atomic(plan, text.encode('utf-8', 'surrogateescape'))

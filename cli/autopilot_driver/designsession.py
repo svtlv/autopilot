@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import common
 from .common import die
-from .plancmd import plan_prompt
+from .plancmd import plan_prompt, with_chat
 from .sessions import refuse_launch, require_setup, start_session
 
 # the parts that `design.owner_problems` reads: the template of the runner does not name them. One
@@ -45,14 +45,14 @@ def start_create(flow, desc, cli_args=(), max_restarts=None, no_context=False, r
 
     Returns the session id. With report=False (the conductor) it prints nothing; a refusal still
     ends with `die` (SystemExit), which the caller catches. The defaults are the ones of
-    `design create`. The runner also gets the request for OWNER_PARTS; the target of the session
-    stays desc."""
+    `design create`. The runner also gets the rules of the team chat and the request for OWNER_PARTS;
+    the target of the session stays desc."""
     refuse_launch(flow)
     require_setup(flow, list(cli_args))
     prompt, extra = plan_prompt(desc, common.git_root(), no_context)
     result = start_session('plan', desc, list(cli_args), max_restarts, flow,
-                           extra={**extra, 'mode': 'design'}, prompt=f'{prompt} {OWNER_PARTS}',
-                           report=report)
+                           extra={**extra, 'mode': 'design'},
+                           prompt=with_chat(prompt, OWNER_PARTS), report=report)
     return result['session']
 
 

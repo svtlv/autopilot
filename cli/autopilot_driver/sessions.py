@@ -25,7 +25,7 @@ from .events import DESIGN_MODES
 from .ini import redact
 from .worktree import dirty_snapshot
 from .wake import host_session_id, own_tab
-from .layout import ensure_safety_rules, lacks_safety_rules, repo_relative
+from .layout import ensure_chat_rules, ensure_safety_rules, lacks_safety_rules, repo_relative
 from .flows import FlowError, launch_problem, load_flow, session_owner
 from .gitlock import story_launch
 from .sessionlaunch import launch_supervisor, register_lock
@@ -505,13 +505,17 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
     if review_only and review_native is False:
         die(f"{Path(cli).name} has no --plan-review (it needs v1.7.0-windows.4 or newer): "
             'upgrade it with `autopilot tools`')
-    # also a resume: a plan of an earlier run gets the rules now
+    # also a resume: a plan of an earlier run gets the safety rules now
     if kind == 'run':
-        plan = Path(repo) / target
+        plan, root = Path(repo) / target, repo if (extra or {}).get('step') is not None else None
         if source and resumematch.note_rules(source, lacks_safety_rules(plan)):
             decisions.append(resumematch.RULES_DECISION)
         try:  # a story run stays in its worktree: a saved path may have changed to a link
-            ensure_safety_rules(plan, repo if (extra or {}).get('step') is not None else None)
+            ensure_safety_rules(plan, root)
+            # a new run only: the runner continues an earlier run only with the same plan
+            if not source and not resumematch.session_before(list_sessions(repo), kind, repo, target,
+                                                             mode):
+                ensure_chat_rules(plan, root)
         except ValueError:
             die(f'the plan {target} is not inside the worktree {repo}')
     _, start_branch = common.run_quiet(['git', 'branch', '--show-current'], cwd=repo)
