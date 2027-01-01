@@ -1,5 +1,5 @@
 {
-  "description": "Keeps the chat that started an autopilot run in charge of it: tells a chat about runs nobody is watching, or about a change of its account, when the user writes or when a session starts, and stops the owner chat from ending its turn without a watcher or without posting the update lines it was given. Uses the SessionStart, UserPromptSubmit and Stop schema shared by Claude Code and Codex. Each hook calls the installed autopilot command through the finder script, and does nothing when the command is missing.",
+  "description": "Keeps the chat that started an autopilot run in charge of it: tells a chat about runs nobody is watching, or about a change of its account, when the user writes or when a session starts, and stops the owner chat from ending its turn without a watcher or without posting the update lines it was given. Uses the SessionStart, UserPromptSubmit, Stop and PostToolUse schema shared by Claude Code and Codex. The first three hooks call the installed autopilot command through the finder script, and do nothing when the command is missing. The PostToolUse hook shows a new team chat message to an agent of an autopilot run after a tool call. It calls no command and does nothing in each other chat.",
   "hooks": {
     "SessionStart": [
       {
@@ -30,6 +30,18 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.sh\" stop",
             "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/bus.sh\"",
+            "timeout": 10
           }
         ]
       }

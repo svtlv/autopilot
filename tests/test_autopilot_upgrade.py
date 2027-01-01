@@ -117,6 +117,7 @@ NEW_KEYS = {
     SESSION + 'state.json': {
         '.last_error': 'a lost session ends as `resumed as <session>`',
         '.sent_answer': 'the answer of a question of the queue',
+        '.hook_marks': 'the hosts whose chat hook ran in this session, for `doctor` (driver.md)',
         '.plan_file .tasks.done .tasks.total .tasks.current_task': 'the session wrote its plan',
         **{' '.join(f'.events[].{key}' for key in keys.split()): why
            for keys, why in EVENTS.items()}},

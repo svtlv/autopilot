@@ -58,6 +58,30 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.31.0
+
+Version 2.31.0 adds the `PostToolUse` hook. An agent now sees a direct, overlap or owner message
+during a task, with no `autopilot-bus read`.
+
+```
+new message ─► supervisor ─► outbox/new ─► hook (after a tool call) ─► context of the agent
+                                              │
+doctor ◄─ state.json ◄─ supervisor ◄─ outbox/hook-claude or hook-codex
+```
+**Note:** the supervisor writes the text. The hook shows it one time and leaves a mark, and
+`doctor` reads the mark to say if the hook ran.
+
+| Topic | Before | Now |
+|---|---|---|
+| A message during a task | The agent saw it only when it called `autopilot-bus read` | The hook also shows it after the next tool call, one time |
+| Which messages | — | Direct messages, overlap messages and messages of the owner |
+| A hook that does not run | Nothing said it | `autopilot doctor` gives a warning for Claude Code or for Codex |
+| Codex | — | Update the plugin, start `codex`, run `/hooks` and trust the autopilot hooks |
+
+The driver part of this change needs CLI 1.5.0. The minimum CLI version of the plugin stays
+1.1.0. Nobody has used the hook with a real Claude Code or Codex yet. The rules are in
+[driver.md](skills/autopilot/references/driver.md), "The Agents on the Bus".
+
 ## What Is New in 2.30.0
 
 Version 2.30.0 documents the team chat of the decision models and the side tasks. They now use
@@ -1434,8 +1458,8 @@ open, each reply of the chat ends with an "Open question" block.
 
 ### Hooks
 
-The plugin ships `UserPromptSubmit`, `Stop` and `SessionStart` hooks (`hooks/hooks.json`,
-the schema Claude Code and Codex share). Each runs `hooks/hook.sh <event>`, which starts
+The plugin ships `UserPromptSubmit`, `Stop`, `SessionStart` and `PostToolUse` hooks
+(`hooks/hooks.json`, the schema Claude Code and Codex share). Each of the first three runs `hooks/hook.sh <event>`, which starts
 `scripts/find_cli.py run hook <event>`: the finder runs `autopilot hook <event>` from the
 installed CLI. With no CLI, or a CLI outside the range of `scripts/cli-versions.json`, a hook
 prints nothing. The `SessionStart` hook (`session-start`) gives the same notice as the prompt
@@ -1451,8 +1475,7 @@ chat history. Or the line is present but outside the one `text` block that
 `AP flow next` marks between two marker lines (see "Update Formats" in
 [monitoring.md](skills/autopilot/references/monitoring.md)). For an active flow, both hooks direct the chat to `AP flow
 next --flow <flow>`, also before any runner session exists (in triage or
-at the epic), so a new chat can continue the flow. Codex runs them after
-you trust them in its hook review. Hosts without hooks still get the typed
+at the epic), so a new chat can continue the flow. Hosts without hooks still get the typed
 wake line. The prompt hook also records the account of the chat for each flow,
 and each run with no flow, that the chat owns in any repository: the folders and
 a short hash of the login, never a token. It writes only when the account
@@ -1460,6 +1483,16 @@ changes. Then it also tells the chat which command moves the runs
 (`ACCOUNT CHANGED`). See
 [control.md](skills/autopilot/references/control.md) and "Which Account Is
 Limited" in [limits.md](skills/autopilot/references/limits.md).
+
+The `PostToolUse` hook is for the agents of autopilot, not for your chat. It runs `hooks/bus.sh`
+after each tool call. With no `AUTOPILOT_BUS_DIR`, which only an agent of a run or a decision
+model has, it exits at once. Else `scripts/bus_hook.py` shows a new team chat message one time
+and leaves a mark for its host. It calls no CLI, and a subagent gets nothing. `autopilot doctor`
+reads the marks and says for Claude Code and for Codex if the hook ran.
+
+**The Codex trust step.** Codex runs a plugin hook only after you trust it. Start `codex`, run
+`/hooks` and trust the autopilot hooks. Do this again after each update of the plugin. Without
+this step, no hook runs in Codex, and an agent sees a message only with `autopilot-bus read`.
 
 Session state lives in `~/.local/state/autopilot/` (`%LOCALAPPDATA%\autopilot`
 on Windows; `AUTOPILOT_STATE_DIR` overrides), outside the repository. Each
@@ -1550,7 +1583,7 @@ The CLI runs from a copy of `cli/` alone.
 | `decide`, `decidebudget`, `decideroute`, `decidebrief`, `decidecheck`, `decidejob`, `decidecommand`, `decidetries`, `decidestore`, `decidelost`, `decideask`, `decidelegacy`, `decidelaunch`, `decidecli` | the decision model: the start, the brief that routes a start (`decidebrief`), the route of each start (`decideroute`), the retry and the driver question, the count of the starts for each story (`decidebudget`), the tries and the problem record of one decision (`decidetries`), its stored record (`decidestore`), the wait for a record that cannot be read, its restore from the state mirror and the one new decision for a lost record (`decidelost`), the questions of a decision (`decideask`), the checks of each outcome against the real state, the event table, the limits, the job file and its secret check, the strict reader of the result file; the command of a start and its rights (`decidecommand`); the new job of a 2.2.1 decision whose old plugin is gone (`decidelegacy`); the launch and resume rules of a session of kind `decide`; the debug commands `decide start`, `decide wait` and `decide show` |
 | `qshow`, `qsource`, `qcontext`, `qnudge`, `askdeadline`, `qextend`, `waiting` | showing a question: the plain-text form and the reply reader, the file and the revision of a question, its context (what happened, the effects, no reply), the notification and the nudge process, the last deadline of each open question, `extend` of a held prompt, the sessions that wait for you |
 | `busstore`, `busoverlap`, `busfacts`, `busgit`, `busview`, `buscli` | the message bus of all flows: the log, the live board and the secret filter, the messages to two stories that change the same file, the facts that the driver posts, the Git reads of these facts, the safe text of a message and of a live story, the command `bus` |
-| `busagent`, `outbox`, `busshim`, `busside`, `busrules` | the agents on the message bus: what an agent can read and post with its limits, the folder where a run and its supervisor exchange files, the command `autopilot-bus`, the same command for a side task, the fixed rules for a prompt, a plan, a job and a brief |
+| `busagent`, `outbox`, `busshim`, `busside`, `busrules`, `bushook` | the agents on the message bus: what an agent can read and post with its limits, the folder where a run and its supervisor exchange files, the command `autopilot-bus`, the same command for a side task, the fixed rules for a prompt, a plan, a job and a brief, the proof for `doctor` that the chat hook ran |
 | `supervisor/` | the detached supervisor: `core`, `launch` (the command and the folder of the next attempt), `failure` (why an attempt failed, and a lost output reader), `bus` (the environment of the runner and the outbox of its agents), `scan`, `limits`, `prompts`, `progress`, `attention`, `survive`, `restore` (the state of a lost supervisor), `login` (the pause on an expired login), `network` (the wait for a lost network), `waits` (the end of a wait and its problem record), `hang` (the end of an agent process that hangs), `decision` (the one attempt of a decision model) |
 | `cli` | the argparse parser and `main` |
 
@@ -1748,7 +1781,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.30.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.31.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.5.0`): the Homebrew cask and the install scripts. The commands
@@ -1854,7 +1887,8 @@ codex plugin add autopilot@svtlv-autopilot
 ```
 
 Codex has no `plugin update` command. The `add` command installs the new
-version from the upgraded marketplace.
+version from the upgraded marketplace. After each update, run `/hooks` in `codex` and trust the
+autopilot hooks again.
 
 For the plugin from `svtlv-cc-stuff`, use the name of that marketplace:
 
@@ -1914,6 +1948,9 @@ other way round. To give another host its own tools, see "Add a New Host" in
 
 ## Limitations
 
+- Nobody has tested the chat hook with a real Claude Code or Codex. A Codex internal subagent
+  that is not a spawned thread has no agent id, so it can take the message. Another main agent of
+  the same run, such as a reviewer, can take it too. `autopilot-bus read` still shows it.
 - Native Windows scripts use Python (`py -3` or `python`) and the
   `codex-agrouter.cmd` + `.py` wrapper. See the
   [Windows guide](skills/autopilot/references/windows.md). CI runs the driver

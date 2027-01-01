@@ -13,8 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_NAME = 'autopilot'
 PLUGIN_SOURCE = './plugin'
 REPOSITORY = 'https://github.com/svtlv/autopilot'
-# The hook events that the plugin needs: hook.sh handles all three, for both hosts.
-HOOK_EVENTS = ('UserPromptSubmit', 'Stop', 'SessionStart')
+# The hook events that the plugin needs, for both hosts: hook.sh handles the first three, and bus.sh
+# handles PostToolUse.
+HOOK_EVENTS = ('UserPromptSubmit', 'Stop', 'SessionStart', 'PostToolUse')
 # The word of the old marketplace.
 OLD_MARKETPLACE = 'cc' + '-stuff'
 # The fields of a marketplace entry that would pin a version of the plugin: the host reads `master`.

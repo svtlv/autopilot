@@ -98,7 +98,9 @@ update the checkout. Another host uses its own plugin command.
 
 After each upgrade, check the version with `AP --version`, `claude plugin list`
 or `codex plugin list`. When it did not change, say so. A new session loads an
-updated plugin.
+updated plugin. After an install or an update of the plugin in Codex, tell the
+user to start `codex`, run `/hooks` and trust the autopilot hooks: Codex runs no
+hook before that.
 
 ## Choosing the Method
 

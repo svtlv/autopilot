@@ -93,12 +93,14 @@ class BusCase(relay.FlowsCase):
         return [line.split(' · ') for line in self.framed(*args)]
 
     def assert_doctor(self, folder, warning, **fields):
-        """`doctor` shows this bus and gives one warning about it, and the setup stays ready."""
+        """`doctor` shows this bus and gives one warning about it, and the setup stays ready. It
+        also says that no hook ran: the fake runner makes no tool call."""
         report = self.ap('doctor', '--json')
         self.assertEqual(report['bus'], {'folder': str(folder), 'write_problem': None,
                                          'dir_problem': None, 'damaged': {}, **fields})
         [line] = [line for line in report['warnings'] if line.startswith('message bus: ')]
         self.assertIn(warning, line)
+        self.assertEqual(report['bus_hook']['claude']['state'], 'no mark')
         self.assertTrue(report['setup_gate']['ready'])
 
 

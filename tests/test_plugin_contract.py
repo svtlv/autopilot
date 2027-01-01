@@ -734,10 +734,11 @@ class TheDocumentsMatchTheContract(unittest.TestCase):
 
 
 def hook_events():
-    """The events that `hooks.json` passes to `hook.sh`."""
+    """The events that `hooks.json` passes to `hook.sh`. A group of another script passes none."""
     data = json.loads(HOOKS_JSON.read_text(encoding='utf-8'))['hooks']
-    return [re.search(r'hook\.sh"? (\S+)$', group['hooks'][0]['command'])[1]
-            for groups in data.values() for group in groups]
+    found = (re.search(r'hook\.sh"? (\S+)$', group['hooks'][0]['command'])
+             for groups in data.values() for group in groups)
+    return [match[1] for match in found if match]
 
 
 class TheEntries(unittest.TestCase):

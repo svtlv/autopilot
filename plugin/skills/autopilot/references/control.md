@@ -243,6 +243,9 @@ a run in this repository needs attention, or the account of the chat changed:
 | `UserPromptSubmit` | Adds context to the user's message: which run is live with no watcher (or ended unreported, or lost), how many updates were missed, and whether this chat started it. For a lost run also its last write, its open limit and the command that resumes it. After a change of the chat account, it also adds an `ACCOUNT CHANGED` line with the command that moves the work of this chat, in any repository. The hook itself moves nothing |
 | `Stop` | Only in the owner chat: blocks ending the turn while its live run has no watcher, its lost run is not resumed, or its finished run has no report, and names the command to run. It also blocks once when update lines that `AP next` or `AP flow next` gave the chat are not in the last message of the turn, and lists them: write them as the last message. It also blocks once, with its own reason, when a line is in the last message but outside a fenced `text` block (the update block): post the lines again in one block, as the last message, with no tool call after it |
 
+The plugin has one more hook, `PostToolUse`. It is for the agents of a run, not for the chat
+("The Hook of the Plugin" in `driver.md`).
+
 `AP next` and `AP flow next` print the update lines between two marker
 lines, in one fenced `text` block ("Watch the Flow" in `orchestrator.md`).
 They keep these lines in `to-post.json` until the `Stop` hook compares them

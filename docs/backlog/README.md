@@ -85,8 +85,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   The clean-up saves no removal by hand, so the report still asks the owner to remove the branch.
 - [Remove an empty worktree folder that comes back after its removal](20261229-autopilot-folder-made-again-after-a-removal.md) (P3).
   The clean-up does not look again at finished work, so an empty folder that is made again stays.
-- [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
-  Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
 - [Keep the create with no answer of a SIMPLE publish until the host shows it](20261230-autopilot-simple-publish-create-with-no-answer.md) (P2).
   Its journal ends with no request, and the host can open one later.
 - [Check the launch of the report model with a real Claude Code](20261231-autopilot-report-model-real-claude-check.md) (P2).
@@ -99,6 +97,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   With the text on standard input, the command posts the option itself to the whole channel.
 - [Keep the files of another flow out of the live record of a SIMPLE story](20270101-autopilot-simple-story-lists-files-of-another-flow.md) (P3).
   In a shared checkout, `who` can show these files, and the story can get a wrong overlap message.
+- [Check the team chat and its hook with the real Claude Code and Codex](20270101-autopilot-bus-real-cli-checks.md) (P2).
+  Only fake tools ran them, so a message can fail to show with a real CLI. The owner does these checks.
 
 ## Later (`worth: later`)
 

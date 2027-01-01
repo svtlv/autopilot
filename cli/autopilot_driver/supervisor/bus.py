@@ -4,6 +4,7 @@ of their outbox.
     runner_env ─┐
     decide_env ─┴► add_chat: outbox, shim, AUTOPILOT_BUS_DIR ─► the agents
     the bus thread ───────► each request ─► busagent ─► its answer                    each POLL_S
+                       ├──► hook-claude, hook-codex ─► state['hook_marks']            each POLL_S
                        └──► who.txt, read.txt and new, when they changed              each REFRESH_S
     remove_runner_folder ─► the thread ends ─► one last pass ─► the temporary folder goes
 
@@ -18,6 +19,9 @@ an error can hold a text of an agent, and so a secret.
 - `new` is for a hook, which takes the file away. A file that is gone was shown. So the thread removes
   the file before it writes another one, and before the answer of a `read`, which shows the same
   messages. What the hook showed is known to this supervisor only: a new one starts a new agent.
+- The hook of the plugin leaves a mark for its host in the outbox. The thread saves this host in
+  `hook_marks` of `state.json`, for `doctor`. Only the name counts: the agent can write the outbox, so
+  the thread never reads a mark.
 - The thread waits while a record of the flow or of the session is lost: a read of the flow would start
   the restore, and the check of survive.py would not see the loss.
 """
@@ -31,7 +35,7 @@ import time
 import traceback
 from pathlib import Path
 
-from .. import busagent, busshim, busstore, busview, common, hostenv, outbox
+from .. import busagent, bushook, busshim, busstore, busview, common, hostenv, outbox
 from ..sessions import write_shims
 
 POLL_S = 0.2  # between two looks at the requests
@@ -113,6 +117,7 @@ class BusMixin:
                 bus.thread = threading.Thread(target=self.serve_bus, args=(bus,), daemon=True)
                 bus.thread.start()
                 self.bus = bus
+                self.state.setdefault('hook_marks', [])  # a list that is there stays
             except (OSError, RuntimeError) as exc:  # RuntimeError: the system gives no new thread
                 self.bus_fault(exc)
                 if box:
@@ -162,6 +167,7 @@ class BusMixin:
                 or not (self.sdir / 'session.json').is_file():
             return
         try:
+            self.save_hook_marks(bus)  # first: a fault of the chat log must not hide a mark
             if bus.agent is None:
                 bus.tail = busstore.Tail()
                 bus.agent = busagent.Agent.of_session(self.meta)
@@ -172,6 +178,15 @@ class BusMixin:
                 self.refresh_bus(bus)
         except (Exception, SystemExit) as exc:  # SystemExit: `common.die`
             self.bus_fault(exc)
+
+    def save_hook_marks(self, bus):
+        """Save each host whose hook left its mark in the outbox."""
+        marks = self.state.get('hook_marks') or []
+        found = [host for host in bushook.HOSTS
+                 if host not in marks and bus.box.has(f'hook-{host}')]
+        if found:
+            self.state['hook_marks'] = marks + found  # a new list: `save` of another thread reads it
+            self.save()
 
     def save_read_marks(self, bus):
         """Move the read mark for each answer that an agent took. An answer that stays moves none. A

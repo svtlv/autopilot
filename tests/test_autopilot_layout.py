@@ -22,6 +22,7 @@ SCRIPTS = ROOT / 'cli'
 ENTRY = SCRIPTS / 'autopilot.py'
 PACKAGE = SCRIPTS / 'autopilot_driver'
 FINDER = ROOT / 'plugin/scripts/find_cli.py'  # the plugin finds the installed CLI with it
+BUS_HOOK = ROOT / 'plugin/scripts/bus_hook.py'  # it runs after each tool call of an agent
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import hostenv, supervisor  # noqa: E402
 from autopilot_driver.cli import build_parser  # noqa: E402
@@ -49,7 +50,8 @@ SUPERVISOR_METHODS = {
              'break_external_review', 'kill_child', 'safe_point', 'attempt', 'run',
              'sleep_interruptible'],
     'bus': ['add_chat', 'runner_env', 'remove_runner_folder', 'open_bus', 'serve_bus', 'close_bus', 'bus_note',
-            'bus_fault', 'bus_pass', 'save_read_marks', 'answer_requests', 'bus_answer',
+            'bus_fault', 'bus_pass', 'save_hook_marks', 'save_read_marks', 'answer_requests',
+            'bus_answer',
             'refresh_bus', 'write_new', 'take_back_new'],
     'failure': ['note_lost_reader', 'lost_reader', 'reader_gone', 'drain_reader', 'classify',
                 'tries_used'],
@@ -136,7 +138,7 @@ class DriverLayout(unittest.TestCase):
         self.assertEqual(named, {'timing.py', 'templates.py'})
 
     def test_every_module_parses_as_python_3_9(self):
-        for path in [ENTRY, FINDER, *package_modules()]:
+        for path in [ENTRY, FINDER, BUS_HOOK, *package_modules()]:
             with self.subTest(module=path.name):
                 ast.parse(path.read_text(encoding='utf-8'), str(path), feature_version=(3, 9))
 

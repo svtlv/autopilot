@@ -582,5 +582,91 @@ class Doctor(gate_tests.DoctorCase):
                                     'not used')
 
 
+class DoctorHook(gate_tests.DoctorCase):
+    """The field `bus_hook` of `doctor --json` and its warnings."""
+
+    NONE = {'state': 'no run', 'session': None, 'time': None}
+
+    def setUp(self):
+        super().setUp()
+        self.direct()
+        self.write(self.repo / '.ralphex/.gitignore', '*\n')  # else a warning that is not ours
+
+    def session(self, number, executor='codex', marks=(), status='done', repo=None, sid=None):
+        """A saved session; marks None: one from before the hook. A higher number is newer."""
+        sid = sid or f'20270101-1200{number:02d}-run-abcd'
+        folder = common.state_root() / 'sessions' / sid
+        self.write(folder / 'session.json', json.dumps(
+            {'kind': 'run', 'executor': executor, 'repo': repo or str(self.repo),
+             'created': 1000 + number, 'created_iso': f'2027-01-01T12:00:{number:02d}'}))
+        state = {'status': status, **({} if marks is None else {'hook_marks': list(marks)})}
+        self.write(folder / 'state.json', json.dumps(state))
+        return sid
+
+    def proof(self, state, number, sid):
+        return {'state': state, 'session': sid, 'time': f'2027-01-01T12:00:{number:02d}'}
+
+    def assert_hook(self, claude=NONE, codex=NONE):
+        """The report has these proofs and one warning for each `no mark`, and the setup stays
+        ready."""
+        report = self.report()
+        self.assertEqual(report['bus_hook'], {'claude': claude, 'codex': codex})
+        missing = [proof['session'] for proof in (claude, codex) if proof['state'] == 'no mark']
+        self.assertEqual(len(report['warnings']), len(missing), report['warnings'])
+        for line, sid in zip(report['warnings'], missing):
+            self.assertTrue(line.startswith('chat hook: '), line)
+            self.assertIn(sid, line)
+        self.assertEqual((report['setup_incomplete'], report['setup_case']), ([], 'ready'))
+        return report['warnings']
+
+    def test_no_session_gives_no_proof(self):
+        self.assert_hook()
+
+    def test_a_codex_run_with_no_mark(self):
+        sid = self.session(1, repo=str(self.tmp / 'other'))  # also of another repository
+        line, = self.assert_hook(codex=self.proof('no mark', 1, sid))
+        for text in ('Codex', '/hooks', 'after each plugin update'):
+            self.assertIn(text, line)
+
+    def test_a_claude_run_with_no_mark(self):
+        sid = self.session(1, 'claude')
+        line, = self.assert_hook(claude=self.proof('no mark', 1, sid))
+        for text in ('Claude Code', 'update the autopilot plugin', '`autopilot-bus read` works'):
+            self.assertIn(text, line)
+
+    def test_a_newer_run_with_a_mark_removes_the_line(self):
+        self.session(1)
+        sid = self.session(2, marks=['codex'], status='failed')
+        self.assert_hook(codex=self.proof('ran', 2, sid))
+
+    def test_a_newer_run_with_no_mark_gives_the_line_again(self):
+        self.session(1, marks=['codex'])
+        sid = self.session(2)
+        self.assert_hook(codex=self.proof('no mark', 2, sid))
+
+    def test_the_start_time_gives_the_newest_session_and_not_the_id(self):
+        self.session(1, sid='20270101-120000-run-ffff')
+        sid = self.session(2, marks=['codex'], sid='20270101-120000-plan-0000')
+        self.assert_hook(codex=self.proof('ran', 2, sid))
+
+    def test_a_mark_counts_for_a_host_that_is_not_the_executor(self):
+        self.session(1, marks=['claude'])
+        second = self.session(2, 'claude', marks=['codex'])
+        self.assert_hook(claude=self.proof('no mark', 2, second),
+                         codex=self.proof('ran', 2, second))
+
+    def test_sessions_from_before_the_hook_and_runs_that_did_not_end_give_no_line(self):
+        self.session(1, marks=None)
+        self.session(2, 'claude', marks=None)
+        for number, status in enumerate(('failed', 'stopped', 'running'), 3):
+            self.session(number, status=status)
+        self.assert_hook()
+
+    def test_a_record_that_cannot_be_read_gives_no_line(self):
+        sid = self.session(1)
+        self.write(common.state_root() / 'sessions' / sid / 'state.json', '{')
+        self.assert_hook()
+
+
 if __name__ == '__main__':
     unittest.main()

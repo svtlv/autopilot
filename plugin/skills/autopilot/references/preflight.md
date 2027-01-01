@@ -231,7 +231,8 @@ With no marketplace, or in another host, name "Updates of Autopilot and Its
 Plugin" in `install.md`. After each upgrade, check the version: `AP --version`,
 `claude plugin list` or `codex plugin list`. After a plugin update, say that a
 new session loads it. This session keeps the old plugin, so do not offer the
-plugin again in this conversation.
+plugin again in this conversation. After a plugin update in Codex, also tell the
+user to start `codex`, run `/hooks` and trust the autopilot hooks again.
 
 ## Optional Items
 

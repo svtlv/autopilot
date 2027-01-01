@@ -50,6 +50,8 @@ INTEGRATION = (
     'test_autopilot_backlog',  # real driver processes, a bare remote and real publish commits
     # two real supervisors, each with a fake runner that calls the real command `autopilot-bus`
     'test_autopilot_bus_agents',
+    # a real shell and a real Python for each call of the chat hook
+    'test_autopilot_bus_hook',
     # two SIMPLE flows from start to end, three times: real conductors and supervisors, Git, a fake
     # runner and a fake gh
     'test_autopilot_bus_scenario',
