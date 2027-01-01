@@ -35,13 +35,12 @@ import time
 import traceback
 from pathlib import Path
 
-from .. import busagent, busshim, busstore, busview, common, hostenv, outbox
+from .. import busagent, bushook, busshim, busstore, busview, common, hostenv, outbox
 from ..sessions import write_shims
 
 POLL_S = 0.2  # between two looks at the requests
 REFRESH_S = 5  # between two looks at the log, and before a new try of a post that failed
 END_S = 10  # the longest wait for the thread at the end of the run
-HOOK_HOSTS = 'claude', 'codex'  # the hook leaves the mark `hook-<host>` (plugin/scripts/bus_hook.py)
 
 
 class Bus:
@@ -183,7 +182,7 @@ class BusMixin:
     def save_hook_marks(self, bus):
         """Save each host whose hook left its mark in the outbox."""
         marks = self.state.get('hook_marks') or []
-        found = [host for host in HOOK_HOSTS
+        found = [host for host in bushook.HOSTS
                  if host not in marks and bus.box.has(f'hook-{host}')]
         if found:
             self.state['hook_marks'] = marks + found  # a new list: `save` of another thread reads it

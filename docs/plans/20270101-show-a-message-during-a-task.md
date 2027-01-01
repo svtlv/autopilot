@@ -135,16 +135,16 @@ doctor ◄─ state.json ◄─ supervisor ◄─ outbox/hook-claude or hook-cod
 
 **Test rule:** a test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] put the logic in the new small module `bushook.py`, and only call it from `doctor.py`. `doctor.py` has 596 lines, and `test_every_package_module_is_small` permits 600 (`MAX_MODULE_LINES`)
-- [ ] add `bushook.py` to the Code Layout diagram and table of `driver.md`, on a line below `doctor` and above `common`
-- [ ] in `bushook.py`, add a function that reads the sessions of all repositories and gives, for `claude` and `codex`, the newest proof: `ran`, `no mark` or `no run`, with the session id and its time
-- [ ] a session counts as `ran` for each host in its `hook_marks`. It counts as `no mark` for its executor only when it has `hook_marks`, its status is `done` and the host is not in the list. Sessions from before this change do not count
-- [ ] show the result in `info['bus_hook']`
-- [ ] add one line to `warnings` for each host with `no mark`. Each line names the session id of the `no mark` proof
-- [ ] the Claude line says: install or update the autopilot plugin; only messages during a task need the plugin, and `autopilot-bus read` works without it. The Codex line says: update the plugin, start `codex`, run `/hooks` and trust the autopilot hooks, and do this again after each plugin update
-- [ ] keep it out of `setup_incomplete`. A read error gives no line and stops nothing
-- [ ] write tests: `doctor` names a Codex run with no hook mark, and the line holds the session id; a newer run with a mark removes the line; old sessions give no line; a run that did not end `done` gives no line
-- [ ] run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot_bus_scenario` - they must pass before task 4
+- [x] put the logic in the new small module `bushook.py`, and only call it from `doctor.py`. `doctor.py` has 596 lines, and `test_every_package_module_is_small` permits 600 (`MAX_MODULE_LINES`)
+- [x] add `bushook.py` to the Code Layout diagram and table of `driver.md`, on a line below `doctor` and above `common`
+- [x] in `bushook.py`, add a function that reads the sessions of all repositories and gives, for `claude` and `codex`, the newest proof: `ran`, `no mark` or `no run`, with the session id and its time
+- [x] a session counts as `ran` for each host in its `hook_marks`. It counts as `no mark` for its executor only when it has `hook_marks`, its status is `done` and the host is not in the list. Sessions from before this change do not count
+- [x] show the result in `info['bus_hook']`
+- [x] add one line to `warnings` for each host with `no mark`. Each line names the session id of the `no mark` proof
+- [x] the Claude line says: install or update the autopilot plugin; only messages during a task need the plugin, and `autopilot-bus read` works without it. The Codex line says: update the plugin, start `codex`, run `/hooks` and trust the autopilot hooks, and do this again after each plugin update
+- [x] keep it out of `setup_incomplete`. A read error gives no line and stops nothing
+- [x] write tests: `doctor` names a Codex run with no hook mark, and the line holds the session id; a newer run with a mark removes the line; old sessions give no line; a run that did not end `done` gives no line
+- [x] run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot_bus_scenario` - they must pass before task 4
 
 ### Task 4: Documents, plugin version and backlog
 

@@ -6336,7 +6336,7 @@ entry file
         ini · journal · remotes · updates · wake · worktree · findcli
         sleepguard · templaterecord · watchdogjob · conductlaunch
         jobs · launchlog · configfile
-        account · epicstage · flowrules · localpath
+        account · epicstage · flowrules · localpath · bushook
         common
         procinfo · guide · setupmodels
         busrules · gitpath · hostenv · netwait · patterns · readers · resources · retrykeys · updateblock
@@ -6399,6 +6399,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `capabilities.py` | Claude and Codex status (also in a given environment, with the lookup on its `PATH`), the state of the selected executor for the gate, `setup-check` and the launch (`executor_state`, `command_state`), the Codex sandbox check (`sandbox_modes`, `sandbox_failure`), executor fallback, review support with one Codex state for reviews and one for the work, the version rules of the runner (`runner_has_plan_review`, `runner_has_design` with the pure `design_supported`: True, False or None for an unknown version, which never blocks), the CLIs whose account a session uses (`tools_used`), `catalog` |
 | `routing.py` | `route-agent`: the agrouter decision for a subagent, the family mapping, the host default of a repository with no router, `find_program` (agrouter by its path, never by its name), `route_decision` (the route of a decision model start with the full model id: role `decider`, source `agrouter`, `default` or `rule`, and the fail class `timeout`, `error`, `no-decision` or `config`; it takes `DECISION_TYPES` only, never the type `side`) and the `route` decision line (`log_route`, also for a side task); it has no cache |
 | `doctor.py` | repository config problems, `doctor` (also `setup_gate` and `setup_case`, and the launch method and sleep guard of active sessions, the watchdog, the `wake` key and the `bus` key), `config-summary` |
+| `bushook.py` | the proof that the chat hook of the plugin runs, from `hook_marks` of each session: the `bus_hook` field of `doctor` and its warnings |
 | `plancheck.py` | `check-plan`, `plan-rev` |
 | `layout.py` | the docs folders, context files and the plan context line, the two fixed sections of a run plan: the safety rules (`lacks_safety_rules`, `ensure_safety_rules`) and the rules of the team chat (`ensure_chat_rules`), both through `ensure_section`, a runner path relative to the repository (`repo_relative`), `layout` |
 | `backlog.py` | backlog item files, the README navigation (`readme_add`, and `drop_lines` for the items that moved out of a checkout), the flow record, the publish commit, `backlog add`, `backlog list` |

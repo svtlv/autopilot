@@ -6,8 +6,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import (busstore, capabilities, classifier, common, configchanges, configvalid, gate, jobs,
-               notify, resumematch, retry, sleepguard, tools, wake, watchdog)
+from . import (bushook, busstore, capabilities, classifier, common, configchanges, configvalid, gate,
+               jobs, notify, resumematch, retry, sleepguard, tools, wake, watchdog)
 from .patterns import ROUTER_SOURCES_MIN
 from .common import detect_host, die, emit, ROUTER, state_root, WRAPPER_VERSION
 from .findcli import find_cli
@@ -548,6 +548,7 @@ def cmd_doctor(args):
             repo, cfg, executor, capabilities.base_command(cfg.get('claude_command')))
     info['state_dir'] = str(state_root())
     info['bus'] = busstore.health()
+    info['bus_hook'], hook_lines = bushook.report()
     if info['host']['network_disabled']:
         incomplete.append('the shell runs in a sandbox without network: run autopilot '
                           'commands with full access (outside the sandbox)')
@@ -572,7 +573,7 @@ def cmd_doctor(args):
     info['notify'] = notify.state(repo, cpaths)
     info['readable_secret_files'] = gate.readable_secret_files(repo)
     limit_warnings, limit_notes = limit_lines(repo)
-    info['warnings'] = warnings + limit_warnings + bus_lines(info['bus']) + [
+    info['warnings'] = warnings + limit_warnings + bus_lines(info['bus']) + hook_lines + [
         f'{path} holds a secret that other users of this computer can read: run chmod 600 '
         f'{shlex.quote(path)}' for path in info['readable_secret_files']]
     info['notes'] = resumematch.model_notes(cfg) + limit_notes  # to know, with nothing to change
