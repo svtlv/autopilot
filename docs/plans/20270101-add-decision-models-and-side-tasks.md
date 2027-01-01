@@ -134,28 +134,28 @@
 - Create: `docs/backlog/20270101-autopilot-side-follow-up-overlap.md`
 - Modify: `docs/backlog/README.md`
 
-- [ ] First move the Git reads of `busfacts.py` to `busgit.py`, with no change of behaviour. Update the tests that patch them.
-- [ ] `_diff` keeps its name. In `ALLOWED_RAW_WRITES` of `tests/test_autopilot_durable.py`, change its entry from `busfacts.py` to `busgit.py`.
-- [ ] Add `busgit.py` to "Code Layout" of `driver.md`: the diagram at its import level and the table row.
-- [ ] `busfacts` imports `side` now. In the diagram of "Code Layout", move `busfacts` up above `side`.
-- [ ] `busfacts.stories` also gives each task of `side.tasks_of`, with the id `s<N>`. A `starting` task did not start.
-- [ ] A task is live while it is `running` or `ended`. Its result is `done` or `stopped`. It has no stage fact.
-- [ ] An `ended` task of a stopped or `done` flow counts as ended, with the result `stopped` or `done`. `side.mark_stopped` does not change it. Find a stopped or `done` flow as `busfacts.result_of` does.
-- [ ] In the live record and in `who`, the stage of a side task is the fixed word `working`.
-- [ ] The facts of a side task use fixed texts: "the side task starts" and "the side task ended: <result>".
-- [ ] The work of a `worktree` task is its folder, its branch and its `base_sha`. The own commits come from its repository.
-- [ ] A task with `--dir` or with no work place has no folder and no files.
-- [ ] The follow-up of a worktree task uses `--dir` on that worktree, so it gets no overlap message. Do not fix this. Record it in `docs/backlog/20270101-autopilot-side-follow-up-overlap.md`, with one index line.
-- [ ] The channel of a `worktree` task is the common Git folder of its repository. Each other task uses the channel of the flow.
-- [ ] The compare takes the plans folder from the repository of the work.
-- [ ] The baseline filter of a SIMPLE flow does not apply to a side task.
-- [ ] `config_files` also reads the configs of the side worktrees and of their repositories.
-- [ ] Test: the start and end facts of a task, one time each, also after `flow stop` and after a second `sync`.
-- [ ] Test: `who` shows a live side task with its stage word, branch and files, and no `done` task.
-- [ ] Test: an `ended` task of a stopped flow and of a `done` flow has its end fact. It is not in `who` and not in the overlap check.
-- [ ] Test: a side task and a story that change one file get one overlap message each.
-- [ ] Test: a `--dir` task gives no file, and a task in another repository uses the other channel.
-- [ ] Run `python3 scripts/run_tests.py`. All tests must pass before Task 3.
+- [x] First move the Git reads of `busfacts.py` to `busgit.py`, with no change of behaviour. Update the tests that patch them.
+- [x] `_diff` keeps its name. In `ALLOWED_RAW_WRITES` of `tests/test_autopilot_durable.py`, change its entry from `busfacts.py` to `busgit.py`.
+- [x] Add `busgit.py` to "Code Layout" of `driver.md`: the diagram at its import level and the table row.
+- [x] `busfacts` imports `side` now. In the diagram of "Code Layout", move `busfacts` up above `side`.
+- [x] `busfacts.stories` also gives each task of `side.tasks_of`, with the id `s<N>`. A `starting` task did not start.
+- [x] A task is live while it is `running` or `ended`. Its result is `done` or `stopped`. It has no stage fact.
+- [x] An `ended` task of a stopped or `done` flow counts as ended, with the result `stopped` or `done`. `side.mark_stopped` does not change it. Find a stopped or `done` flow as `busfacts.result_of` does.
+- [x] In the live record and in `who`, the stage of a side task is the fixed word `working`.
+- [x] The facts of a side task use fixed texts: "the side task starts" and "the side task ended: <result>".
+- [x] The work of a `worktree` task is its folder, its branch and its `base_sha`. The own commits come from its repository.
+- [x] A task with `--dir` or with no work place has no folder and no files.
+- [x] The follow-up of a worktree task uses `--dir` on that worktree, so it gets no overlap message. Do not fix this. Record it in `docs/backlog/20270101-autopilot-side-follow-up-overlap.md`, with one index line.
+- [x] The channel of a `worktree` task is the common Git folder of its repository. Each other task uses the channel of the flow.
+- [x] The compare takes the plans folder from the repository of the work.
+- [x] The baseline filter of a SIMPLE flow does not apply to a side task.
+- [x] `config_files` also reads the configs of the side worktrees and of their repositories.
+- [x] Test: the start and end facts of a task, one time each, also after `flow stop` and after a second `sync`.
+- [x] Test: `who` shows a live side task with its stage word, branch and files, and no `done` task.
+- [x] Test: an `ended` task of a stopped flow and of a `done` flow has its end fact. It is not in `who` and not in the overlap check.
+- [x] Test: a side task and a story that change one file get one overlap message each.
+- [x] Test: a `--dir` task gives no file, and a task in another repository uses the other channel.
+- [x] Run `python3 scripts/run_tests.py`. All tests must pass before Task 3.
 
 ### Task 3: Give a side task its command and its rules
 

@@ -65,6 +65,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   `change add` refuses it for good, and the owner must add it again after `flow resume`.
 - [Let `design merge` end a story that was merged on the host before a newer run](20261227-autopilot-design-merge-after-a-host-merge-and-a-newer-run.md) (P3).
   `design merge` asks for a publish, and the publish records nothing.
+- [Count the worktree of a side task follow-up for the overlap check](20270101-autopilot-side-follow-up-overlap.md) (P3).
+  A follow-up uses `--dir`, so its changes give no overlap message.
 - [Compare the whitespace of a cherry-picked commit in the merge proof](20261228-autopilot-patch-proof-ignores-whitespace.md) (P3).
   `git cherry` reads two commits that differ only in whitespace as equal, so the clean-up can remove such a side branch.
 - [Read the run branch of a SIMPLE flow that runs in the checkout as a target of side work](20261228-autopilot-side-target-misses-a-run-in-the-checkout.md) (P3).

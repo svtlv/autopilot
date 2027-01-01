@@ -27,7 +27,8 @@ with the worktree that `flow stop`, `done` and `clean` find again. The driver ne
 `done` keeps a worktree; `cleanup.remove_side` removes it.
 
 Layer: it imports `common`, `flows`, `gitlock`, `routing`, `sideplace`, `worktree`, `decidejob` and
-`ini`. `placeuse`, `cleanup`, `flowcmd` and `sidecli` import it, so it never imports them.
+`ini`. `busfacts`, `busview`, `placeuse`, `cleanup`, `flowcmd` and `sidecli` import it, so it never
+imports them.
 """
 import contextlib
 import json
