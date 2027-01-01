@@ -13,10 +13,10 @@
 |---|---|---|---|---|---|---|
 | 1 | Keep the bus log and post the driver facts | none | done | `docs/plans/20261231-keep-the-bus-log-and-post-the-driver-facts.md` | `feature/give-all-autopilot-agents-a-team-chat-1-keep-the-bus-log-and-post-the-driver-fac` | [#62](https://github.com/svtlv/autopilot/pull/62) |
 | 1a | Keep notification secrets out of run log lines | none | done | `docs/plans/20261231-keep-notification-secrets-out-of-run-log-lines.md` | `feature/give-all-autopilot-agents-a-team-chat-1a-keep-notification-secrets-out-of-run-log` | [#61](https://github.com/svtlv/autopilot/pull/61) |
-| 2 | Tell two stories that they change one file | 1 | blocked | — | — | — |
-| 3 | Let ralphex agents read and post | 1 | blocked | — | — | — |
-| 4 | Add decision models and side tasks | 2, 3 | blocked | — | — | — |
-| 5 | Show a message during a task | 2, 4 | blocked | — | — | — |
+| 2 | Tell two stories that they change one file | 1 | done | `docs/plans/20261231-tell-two-stories-that-they-change-one-file.md` | `feature/give-all-autopilot-agents-a-team-chat-2-tell-two-stories-that-they-change-one-fi` | [#63](https://github.com/svtlv/autopilot/pull/63) |
+| 3 | Let ralphex agents read and post | 1 | running | `docs/plans/20261231-let-ralphex-agents-read-and-post.md` | `feature/give-all-autopilot-agents-a-team-chat-3-let-ralphex-agents-read-and-post` | — |
+| 4 | Add decision models and side tasks | 2, 3 | queued | — | — | — |
+| 5 | Show a message during a task | 2, 4 | queued | — | — | — |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
