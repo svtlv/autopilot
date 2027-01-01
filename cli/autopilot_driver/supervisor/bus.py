@@ -1,6 +1,8 @@
-"""The team chat of the agents of a run: the environment of the runner, and the service of its outbox.
+"""The team chat of the agents of a run and of a decision model: their environment, and the service
+of their outbox.
 
-    runner_env ───────────► outbox, shim, AUTOPILOT_BUS_DIR ─► the runner and its agents
+    runner_env ─┐
+    decide_env ─┴► add_chat: outbox, shim, AUTOPILOT_BUS_DIR ─► the agents
     the bus thread ───────► each request ─► busagent ─► its answer                    each POLL_S
                        └──► who.txt, read.txt and new, when they changed              each REFRESH_S
     remove_runner_folder ─► the thread ends ─► one last pass ─► the temporary folder goes
@@ -53,7 +55,28 @@ class Bus:
 
 
 class BusMixin:
-    """The outbox of the runner: who serves it, and what its agents get."""
+    """The outbox of a runner or of a decision model: who serves it, and what its agents get."""
+
+    def add_chat(self, env, shims=None):
+        """Add the team chat to env: a temp folder with the outbox and the shim in `bin`, first in
+        PATH. env always gets `AUTOPILOT_AGENT=1`, and `AUTOPILOT_BUS_DIR` only with an outbox.
+        shims(bindir, box) writes the shim files; with none, the folder gets the bus shim only.
+        OSError for a folder that cannot be made or written: env then has no chat."""
+        env.pop(hostenv.BUS_ENV, None)
+        env[hostenv.AGENT_ENV] = '1'
+        if self.run_tmp is None:
+            self.run_tmp = Path(tempfile.mkdtemp(prefix='autopilot-run-'))
+        box = self.open_bus()
+        bindir = self.run_tmp / 'bin'
+        if shims:
+            shims(bindir, box)
+        elif box:
+            busshim.write(common.make_dirs(bindir), box)
+        else:
+            return
+        env['PATH'] = str(bindir) + os.pathsep + env.get('PATH', '')
+        if box:
+            env[hostenv.BUS_ENV] = box
 
     def runner_env(self):
         """The environment of the runner: no host session variable, and no path of the real
@@ -63,23 +86,15 @@ class BusMixin:
         shims are beside it and are written again for each attempt.
         """
         env = hostenv.clean_env()
-        if self.run_tmp is None:
-            self.run_tmp = Path(tempfile.mkdtemp(prefix='autopilot-run-'))
-        box = self.open_bus()
-        bindir = write_shims(self.sdir, self.run_tmp / 'bin', box)
-        env['PATH'] = str(bindir) + os.pathsep + env.get('PATH', '')
+        self.add_chat(env, lambda bindir, box: write_shims(self.sdir, bindir, box))
         env['AUTOPILOT_STATE_DIR'] = str(common.make_dirs(self.run_tmp / 'state'))
         # a driver command of a task never reads or writes the mirror of a real repository
         env['AUTOPILOT_MIRROR_FENCE'] = str(self.run_tmp)
-        for name in ('AUTOPILOT_SESSION', hostenv.BUS_ENV):
-            env.pop(name, None)
-        env[hostenv.AGENT_ENV] = '1'
-        if box:
-            env[hostenv.BUS_ENV] = box
+        env.pop('AUTOPILOT_SESSION', None)
         return env
 
     def remove_runner_folder(self):
-        """Remove the temp folder that runner_env made: the last step of the supervisor."""
+        """Remove the temp folder that add_chat made: the last step of the supervisor."""
         if self.run_tmp is not None:
             self.close_bus()
             shutil.rmtree(self.run_tmp, ignore_errors=True)

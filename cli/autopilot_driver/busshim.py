@@ -6,9 +6,9 @@
         ├─ no right to write ──► print the digest: outbox/who.txt or read.txt
         └─ no answer in 10 s ──► say so, and the agent goes on
 
-Note: the shim file in `bin` of the run holds the path of the outbox and starts `AP _shim`, which calls
-`main`. The command knows no other path: not the bus folder, the session or the state folder. The
-supervisor sets the author.
+Note: the shim file in `bin` of a run, or of a decision model, holds the path of the outbox and starts
+`AP _shim`, which calls `main`. The command knows no other path: not the bus folder, the session or
+the state folder. The supervisor sets the author.
 
 - The answer file goes only after the print. So the supervisor knows that the agent got the answer,
   and it can move the read mark. An answer that comes after the wait stays there.
@@ -21,7 +21,8 @@ supervisor sets the author.
   text comes from standard input only.
 - The exit code is 2 for a wrong command line, else 0: the chat is help, and no agent stops for it.
 
-Layer: it imports `common` and `outbox`. `control`, `sessions` and `supervisor.bus` import it.
+Layer: it imports `common` and `outbox`. `control`, `sessions`, `supervisor.bus` and
+`supervisor.survive` import it.
 """
 import contextlib
 import json
@@ -66,6 +67,15 @@ def shims(call):
         more = "export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'\n"
     texts[NAME] = f'#!/bin/sh\n{more}exec {shlex.join(call)} "$@"\n'
     return texts
+
+
+def write(bindir, outbox):
+    """Write the shim files of the command for the outbox folder into bindir. The shim starts the
+    entry file with this Python."""
+    call = [sys.executable, '-X', 'utf8', str(common.SCRIPT), '_shim', NAME, str(outbox)]
+    for name, text in shims(call).items():
+        common.write_text_atomic(bindir / name, text)
+        (bindir / name).chmod(0o755)
 
 
 def _typed():

@@ -15,13 +15,16 @@ terminal.
 
 A run by hand has a flow id and no `flow.json`. Its sessions give its parts and its repository.
 
-Layer: it imports `busfacts`, `busstore`, `common`, `conductrec`, `epicstory`, `events`, `flows`,
-`guard`, `side`, `simplestory` and `termtext`. `buscli`, `busagent` and `supervisor.bus` import it.
+Layer: it imports `busfacts`, `busstore`, `common`, `conductrec`, `decidelaunch`, `epicstory`,
+`events`, `flows`, `guard`, `side`, `simplestory` and `termtext`. `buscli`, `busagent` and
+`supervisor.bus` import it.
 """
 from pathlib import Path
 import time
 
-from . import busfacts, busstore, common, conductrec, epicstory, flows, guard, side, simplestory
+from . import (
+    busfacts, busstore, common, conductrec, decidelaunch, epicstory, flows, guard, side,
+    simplestory)
 from .events import DESIGN_MODES
 from .termtext import ARROW, joined, plain
 
@@ -112,6 +115,8 @@ def stories(channel, max_files=None):
 
 def part_of(info, meta):
     """The part of the address of a session. info: its flow.json or None; meta: its session.json."""
+    if decidelaunch.is_decide(meta):  # it has no `step` in its meta
+        return str(meta.get('story') or FLOW)
     design = meta.get('mode') in DESIGN_MODES  # the kind of a design session is `plan`
     return simplestory.story_of(info, meta) or (conductrec.DESIGN if design else FLOW)
 

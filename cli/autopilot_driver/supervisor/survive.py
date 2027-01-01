@@ -13,7 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import common
+from .. import busshim, common, decidelaunch
 from ..common import log_decision
 from ..sessions import shim_files, write_shims
 
@@ -138,7 +138,10 @@ class SurviveMixin:
             return
         bindir = self.run_tmp / 'bin'
         box = self.bus and self.bus.box.path  # a run with no served outbox has no bus command
-        if not all((bindir / name).is_file() for name in shim_files(box)):
+        if decidelaunch.is_decide(self.meta):  # the bus shim only
+            if box and not all((bindir / name).is_file() for name in busshim.file_names()):
+                busshim.write(common.make_dirs(bindir), box)
+        elif not all((bindir / name).is_file() for name in shim_files(box)):
             write_shims(self.sdir, bindir, box)
 
     def give_up_state(self, exc):
