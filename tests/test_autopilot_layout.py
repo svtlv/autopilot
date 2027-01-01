@@ -22,6 +22,7 @@ SCRIPTS = ROOT / 'cli'
 ENTRY = SCRIPTS / 'autopilot.py'
 PACKAGE = SCRIPTS / 'autopilot_driver'
 FINDER = ROOT / 'plugin/scripts/find_cli.py'  # the plugin finds the installed CLI with it
+BUS_HOOK = ROOT / 'plugin/scripts/bus_hook.py'  # it runs after each tool call of an agent
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import hostenv, supervisor  # noqa: E402
 from autopilot_driver.cli import build_parser  # noqa: E402
@@ -136,7 +137,7 @@ class DriverLayout(unittest.TestCase):
         self.assertEqual(named, {'timing.py', 'templates.py'})
 
     def test_every_module_parses_as_python_3_9(self):
-        for path in [ENTRY, FINDER, *package_modules()]:
+        for path in [ENTRY, FINDER, BUS_HOOK, *package_modules()]:
             with self.subTest(module=path.name):
                 ast.parse(path.read_text(encoding='utf-8'), str(path), feature_version=(3, 9))
 
