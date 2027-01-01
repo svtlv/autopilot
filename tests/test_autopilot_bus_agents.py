@@ -38,7 +38,7 @@ RUNNER = textwrap.dedent('''\
     from pathlib import Path
     me, peer, folder, driver = sys.argv[1:]
     sys.path.insert(0, driver)
-    from autopilot_driver import outbox
+    from autopilot_driver import common, outbox
     command = shutil.which('autopilot-bus.cmd' if os.name == 'nt' else 'autopilot-bus')
     def bus(*args, text=''):
         return subprocess.run([command, *args], input=text, capture_output=True, text=True,
@@ -53,9 +53,9 @@ RUNNER = textwrap.dedent('''\
     names = ('AUTOPILOT_AGENT', 'AUTOPILOT_BUS_DIR', 'AUTOPILOT_STATE_DIR', 'AUTOPILOT_SESSION')
     Path(folder, me + '.json').write_text(json.dumps(
         {'command': command, 'read': read, 'env': {name: os.environ.get(name) for name in names}}))
-    # this request waits when the run ends
+    # this request waits when the run ends. One step, as in busshim: the supervisor never sees a part
     last = Path(os.environ['AUTOPILOT_BUS_DIR'], 'req', outbox.new_id() + '.json')
-    last.write_bytes(outbox.request('say', 'last words of ' + me))
+    common.atomic_write(last, outbox.request('say', 'last words of ' + me))
     ''')
 
 
