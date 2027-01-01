@@ -22,6 +22,7 @@ from ..sessionlaunch import register_lock
 from ..sessions import ENDED, runner_of
 from ..uncommitted import RESUME_LOST
 from ..watch import tail_run, WAIT_QUIET
+from .failure import READER_STUCK
 from .launch import LaunchMixin, ResumeBlocked
 from .prompts import describe_prompt
 from .restore import RestoreMixin
@@ -109,6 +110,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.hang = None  # the agent that this attempt ended (hang.py)
         # the output reader (failure.py): its thread, when its output ended, and the errors
         self.reading = self.output_ended = None
+        self.scan_lock = threading.Lock()  # a line scan and the start of an attempt (scan.py)
         self.lost_readers = {}  # {attempt: error text}
         try:
             self.setup = model_setup(self.meta['repo'], self.meta.get('cli_args'),
@@ -267,9 +269,9 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.kill_child()
 
     def attempt(self):
-        with self.state_lock:  # read_line counts only the lines of the current attempt
-            self.state['attempt'] += 1
-            self.scanned_lines = 0
+        if not self.next_attempt():  # no new runner: a reader failure, so the run tries later
+            self.lost_readers[self.state['attempt']] = READER_STUCK
+            return 1
         with self.lock:
             self.buf, self.consumed, self.two_lines = '', 0, False
         # a prompt of the previous process is gone with it: never answer it into the new one

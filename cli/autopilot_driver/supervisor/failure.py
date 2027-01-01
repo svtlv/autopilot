@@ -7,6 +7,7 @@ prompt, a limit or the end of a task. The attempt loop looks for that:
     the output ended, the runner lives READER_WAIT_S more    ─► stop the runner
     the runner exited                                        ─► wait READER_WAIT_S at most for the
                                                                 last lines, then look again
+    an old reader holds its line for SCAN_WAIT_S at a retry  ─► start no runner
 
 A lost reader is a `transient` failure with fixed text, also after exit code 0: the lines that nobody
 read can hold a failure. The normal restart path starts the runner again, and that uses one restart.
@@ -22,6 +23,7 @@ from ..patterns import ERROR_RE, EXIT_RE, FAILED_FOOTER_RE, FATAL_RE, STRONG_LIM
 READER_WAIT_S = 5  # the longest time between the end of the output and the end of the runner
 READER_FAILED = 'the reader of the runner output failed'
 OUTPUT_ENDED = 'the runner went on after the end of its output'
+READER_STUCK = 'the reader of the last runner does not end its line'
 
 
 class FailureMixin:

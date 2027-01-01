@@ -456,6 +456,20 @@ class Requests(Case):
         self.assertEqual(self.log(), [])
         self.assertEqual(len(bus.box.requests()), 1)  # it is open, and nobody took the request
 
+    def test_the_last_pass_has_a_time_limit(self):
+        self.request('say', 'one')
+        self.request('say', 'two')
+        real = busagent.Agent.say
+
+        def slow(agent, *args):  # a hung Git in the check of an address
+            self.clock += busmodule.END_S + 1
+            return real(agent, *args)
+
+        with mock.patch.object(busagent.Agent, 'say', slow):
+            self.sup.close_bus()
+        self.assertEqual(self.log(), [(ME, None, 'one')])
+        self.assertIn('the last pass took too long', self.errors.getvalue())
+
     def test_a_lost_record_is_left_to_the_loss_check(self):
         self.sup.start_watch()
         answer = self.request('who')

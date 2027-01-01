@@ -54,7 +54,7 @@ SUPERVISOR_METHODS = {
     'failure': ['note_lost_reader', 'lost_reader', 'reader_gone', 'drain_reader', 'classify',
                 'tries_used'],
     'launch': ['worktree_mode', 'run_branch', 'launch'],
-    'scan': ['reader', 'read_output', 'take_output', 'read_line', 'scan_line',
+    'scan': ['reader', 'read_output', 'take_output', 'read_line', 'next_attempt', 'scan_line',
              'hold_or_join_warning', 'flush_warning', 'post_warning',
              'scan_review', 'scan_design', 'take_epic_file', 'scan_epic_problems',
              'scan_draft_problems',

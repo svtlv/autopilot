@@ -28,15 +28,17 @@ Rules:
     seen    how many trail entries are posted      place   where the story worked (`Story.place`)
     stage   the last posted stage                  fault   {t, text}: the last problem of the bus
 
-Layer: it imports `busstore`, `common`, `conductrec`, `flowdone`, `flows`, `place`, `simplestory` and
-`worktree`. `busagent`, `buscli`, `busview`, `cli` and `conductor` import it.
+Layer: it imports `busstore`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`, `gate`,
+`guard`, `place`, `simplestory` and `worktree`. `busagent`, `buscli`, `busview`, `cli` and
+`conductor` import it.
 """
 import contextlib
 from pathlib import Path
 import sys
 from typing import NamedTuple, Optional
 
-from . import busstore, common, conductrec, flowdone, flows, place, simplestory, worktree
+from . import (busstore, common, conductrec, epicstory, flowdone, flows, gate, guard, place,
+               simplestory, worktree)
 
 MARKS = 'bus.json'
 LOCK = 'bus.lock'  # in the flow folder: one process at a time posts the facts of a flow
@@ -253,14 +255,32 @@ def _work(info, record, story):
             'commit': (published.get('proof') or {}).get('head'), 'request': published.get('pr')}
 
 
+def config_files(flow, info):
+    """The runner config files that can name a secret of a flow: of its repository, of each work
+    folder of its record and of each session, also with `--config-dir`. A story branch can have its
+    own config. info: flow.json, or None. A removed folder gives no file."""
+    info = info or {}
+    runs = [(folder, ()) for folder in (
+        info.get('repo'), (info.get('run') or {}).get('path'), epicstory.worktree_of(info),
+        *(step.get('worktree') for step in (info.get('steps') or {}).values()))]
+    for sid, meta in guard.session_metas().items():
+        if meta.get('flow') == flow:
+            state = common.read_dict(common.state_root() / 'sessions' / sid / 'state.json')
+            runs += [(folder, meta.get('cli_args') or ())
+                     for folder in (meta.get('repo'), state.get('resumed_in'))]
+    return {path for folder, args in runs if folder for path in gate.config_paths(folder, args)}
+
+
 def ending(flow, sid):
     """{result, branch, request} of a story that ended, as the records say it. None for a live story
-    and for an id that is no story."""
+    and for an id that is no story. A value that holds a secret is hidden, as in the log."""
     info, record, story = find(flow, sid)
     if story is None or story.result is None:
         return None
     work = _work(info, record, story)
-    return {'result': story.result, 'branch': work['branch'], 'request': work['request']}
+    ended = {'result': story.result, 'branch': work['branch'], 'request': work['request']}
+    busstore.hide(ended, info.get('repo'), config_files(flow, info))
+    return ended
 
 
 def _live_record(info, story, work, old, started):
@@ -340,8 +360,9 @@ def _post(info, record, marks, story, facts):
     work = _work(info, record, story)
     live = _live_record(info, story, work, old,
                         common.now() if any(fact.fact == START for fact in facts) else None)
+    configs = config_files(flow, info)
     if story.result is None:
-        busstore.write_live(live, repo)
+        busstore.write_live(live, repo, configs)
     for fact in facts:
         text = TEXTS[fact.fact].format(fact.value)
         ends = fact.fact == END
@@ -352,7 +373,7 @@ def _post(info, record, marks, story, facts):
             'result': fact.value if ends else None, 'branch': live['branch'],
             'request': live['request'],
             **(_end_fields(info, work, live, old) if ends else {}),
-        }, key=f'{flow}/{story.id}/{fact.key}', repo=repo)
+        }, key=f'{flow}/{story.id}/{fact.key}', repo=repo, configs=configs)
         common.crash_point('bus.posted')
         if ends and story.result:
             busstore.remove_live(flow, story.id)

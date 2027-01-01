@@ -116,15 +116,20 @@ def _secret(text, known):
     return None
 
 
-def secret_class(text, repo=None):
+def _known(repo, configs):
+    """The secret values of the runner configs of the user and of repo, and of the files configs."""
+    return decidejob.known_secrets(repo) + decidejob.secrets_of(configs)
+
+
+def secret_class(text, repo=None, configs=()):
     """The fixed class of the first secret in text, else None.
 
     The classes of `decidejob.secret_in` (a secret argument, a line that sets a secret key, a known
-    secret value of the runner configs of the user and of repo), `secret-login` (a URL with a login)
+    secret value of `_known`), `secret-login` (a URL with a login)
     and `secret-assign` (`secret_key=value` inside a line). A bare key name is no secret, and no
     `name: value` inside a line: it is prose (`the token: see docs`).
     """
-    return _secret(text, decidejob.known_secrets(repo))
+    return _secret(text, _known(repo, configs))
 
 
 def _hide(record, known):
@@ -137,6 +142,11 @@ def _hide(record, known):
         shown = {name: HIDDEN if _secret(name, known) else name for name in files}
         record['files'] = {shown[name]: seen for name, seen in files.items()} \
             if isinstance(files, dict) else [shown[name] for name in files]
+
+
+def hide(record, repo=None, configs=()):
+    """`_hide` for a record that a caller shows and does not store. repo, configs: as for `post`."""
+    _hide(record, _known(repo, configs))
 
 
 def _encodable(value):
@@ -240,19 +250,20 @@ def _ready_month(path):
         raise OSError(f'{path} is not a regular file')
 
 
-def post(message, key=None, repo=None, check=None):
+def post(message, key=None, repo=None, check=None, configs=()):
     """Append message to the log of this month; the stored message.
 
     message: a dict with FIELDS, and with FACT_FIELDS for a fact; a missing field is null. key: None
     comes back, and nothing is written, when a message of this month or of the month before has the
-    same one. repo: the repository whose runner config also names secrets. check(messages, t) gets the
+    same one. repo: the repository whose runner config also names secrets. configs: more runner config
+    files that name secrets. check(messages, t) gets the
     messages of these two months and the time of the post, and it raises to refuse the post. Raises
     SecretRefused (not for a fact) and OSError.
     """
     fact = message.get('kind') == FACT
     names = FIELDS + (FACT_FIELDS if fact else ())
     body = _encodable({name: message.get(name) for name in names})
-    known = decidejob.known_secrets(repo)
+    known = _known(repo, configs)
     if fact:
         _hide(body, known)
     elif found := _secret(body['text'] or '', known):
@@ -272,7 +283,7 @@ def post(message, key=None, repo=None, check=None):
         if key:
             record['key'] = key
         _ready_month(path / this)
-        common.append_jsonl(path / this, record, cut=False)
+        common.append_jsonl(path / this, record, cut=False, wait=LOCK_WAIT_S)
     return record
 
 
@@ -285,12 +296,12 @@ def _live_path(flow, story):
     return folder() / LIVE / f'{flow}.{story}.json'
 
 
-def write_live(record, repo=None):
+def write_live(record, repo=None, configs=()):
     """Write the live record of the story `story` of the flow `flow` (two keys of record). Its
     `files` is {name: the time when the driver first saw the change}."""
     record = _encodable(record)
     path = _live_path(record['flow'], record['story'])
-    _hide(record, decidejob.known_secrets(repo))
+    _hide(record, _known(repo, configs))
     _make_folder()
     common.atomic_write(path, json.dumps(record, ensure_ascii=False), opener=_private)
 

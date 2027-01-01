@@ -411,11 +411,16 @@ def question_line(decision, flow, subject, event=None):
 
 
 def known_secrets(repo):
-    """The secret values of the global and repository runner configs: the values of the secret
-    keys, their parts and login forms (`notify.secret_values`, with no plain path word), and each
-    `--api-key` argument."""
+    """`secrets_of` the global and repository runner configs."""
+    return secrets_of(ini.cli_config_paths(repo))
+
+
+def secrets_of(paths):
+    """The secret values of the runner config files paths: the values of the secret keys, their
+    parts and login forms (`notify.secret_values`, with no plain path word), and each `--api-key`
+    argument."""
     found = []
-    for path in ini.cli_config_paths(repo):
+    for path in paths:
         try:
             data = ini.runner_settings([path])
         except (OSError, ValueError):

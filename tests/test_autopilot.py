@@ -28,7 +28,7 @@ import autopilot_ready  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     capabilities, common, docsconfig, events, grouped, ini, notify, patterns, place, plancheck,
     report, supervisor, timing, updateblock, updates, wake, watch, worktree)
-from autopilot_driver.supervisor import failure  # noqa: E402
+from autopilot_driver.supervisor import failure, scan  # noqa: E402
 
 
 def prepare_worktree(repo, plan, cli_args, path=None, baseline=None):
@@ -1522,6 +1522,55 @@ class SupervisorUnits(unittest.TestCase):
         self.sup.state['attempt'] = 2
         self.assertIsNone(self.sup.lost_reader())
         self.assertNotEqual(self.sup.classify()[0], 'transient')
+
+    def test_a_late_line_of_an_old_runner_changes_nothing(self):
+        self.sup.proc, self.sup.state['attempt'] = FakeProc(), 2
+        self.sup.warn_pending = ('a warning of the new runner', common.now())
+        with unittest.mock.patch.object(os, 'read', side_effect=[
+                b'--- task iteration 7 ---\n', b'']), \
+                unittest.mock.patch.object(self.sup, 'event') as event:
+            self.sup.read_output(notify.LogFilter([]), 1)
+        event.assert_not_called()
+        self.assertIsNone(self.sup.state.get('section'))
+        self.assertIsNotNone(self.sup.warn_pending)
+
+    def test_a_new_attempt_waits_for_the_line_of_the_old_reader(self):
+        """Else the rest of an old line signals the new runner."""
+        self.sup.proc, self.sup.state['attempt'] = FakeProc(), 1
+        start, seen = threading.Thread(target=self.sup.next_attempt), []
+
+        def mark():  # the old reader is in the middle of its line
+            start.start()
+            start.join(0.2)
+            seen.append((start.is_alive(), self.sup.state['attempt']))
+
+        with unittest.mock.patch.object(self.sup, 'router_log_mark', side_effect=mark):
+            self.sup.read_line('--- task iteration 7 ---', 1)
+        start.join(5)
+        self.assertEqual((seen, self.sup.state['attempt']), ([(True, 1)], 2))
+
+    def test_a_reader_that_holds_its_line_starts_no_new_runner(self):
+        self.sup.proc, self.sup.state['attempt'] = FakeProc(), 1
+        self.sup.scan_lock.acquire()
+        self.addCleanup(self.sup.scan_lock.release)
+        with unittest.mock.patch.object(scan, 'SCAN_WAIT_S', 0.1), \
+                unittest.mock.patch.object(self.sup, 'spawn') as spawn:
+            self.assertEqual(self.sup.attempt(), 1)
+        spawn.assert_not_called()
+        self.assertEqual(self.sup.state['attempt'], 1)
+        self.assertEqual(self.sup.classify(), ('transient', failure.READER_STUCK))
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'this system has no named pipe')
+    def test_a_router_log_that_is_a_pipe_does_not_hold_the_reader(self):
+        os.mkfifo(self.sdir / 'agrouter.log')
+        self.sup.step = {'section': 'task iteration 1', 'at': common.now()}
+        self.sup.router_mark = (self.sdir / 'agrouter.log', 0)
+        found = []
+        thread = threading.Thread(target=lambda: found.append(self.sup.selection_from_log()),
+                                  daemon=True)
+        thread.start()
+        thread.join(5)
+        self.assertEqual(found, [None])
 
     def test_a_secret_of_the_config_dir_folder_is_hidden(self):
         self.hook_config(self.sdir / 'other', 'dirSecret-111111')

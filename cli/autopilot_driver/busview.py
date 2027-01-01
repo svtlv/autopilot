@@ -13,13 +13,16 @@ terminal.
 - No function here changes a flow, posts a message or starts the end pass (`endpass.look`): an agent
   calls them too. `buscli` does this work first.
 
-Layer: it imports `busfacts`, `busstore`, `conductrec`, `epicstory`, `flows`, `side`, `simplestory` and
-`termtext`. `buscli`, `busagent` and `supervisor.bus` import it.
+A run by hand has a flow id and no `flow.json`. Its sessions give its parts and its repository.
+
+Layer: it imports `busfacts`, `busstore`, `common`, `conductrec`, `epicstory`, `events`, `flows`,
+`guard`, `side`, `simplestory` and `termtext`. `buscli`, `busagent` and `supervisor.bus` import it.
 """
 from pathlib import Path
 import time
 
-from . import busfacts, busstore, conductrec, epicstory, flows, side, simplestory
+from . import busfacts, busstore, common, conductrec, epicstory, flows, guard, side, simplestory
+from .events import DESIGN_MODES
 from .termtext import ARROW, joined, plain
 
 OWNER = 'owner'  # the author of a message that the owner posts
@@ -107,18 +110,51 @@ def stories(channel, max_files=None):
 
 # the addresses -----------------------------------------------------------------------------------
 
+def part_of(info, meta):
+    """The part of the address of a session. info: its flow.json or None; meta: its session.json."""
+    design = meta.get('mode') in DESIGN_MODES  # the kind of a design session is `plan`
+    return simplestory.story_of(info, meta) or (conductrec.DESIGN if design else FLOW)
+
+
+def _by_hand(flow):
+    """(info, parts) of a flow with no flow.json, from its sessions; (None, []) with no session."""
+    metas = [meta for meta in guard.session_metas().values()
+             if meta.get('flow') == flow and isinstance(meta.get('repo'), str)]
+    if not metas:
+        return None, []
+    repo = metas[0]['repo']
+    info = {'flow': flow, 'repo': repo, 'git_dir': str(common.git_common_dir(repo) or '')}
+    return info, sorted({part_of(None, meta) for meta in metas})
+
+
+def refuse_secrets(info, text):
+    """Raise busstore.SecretRefused for a secret of a runner config of the flow of an address. `post`
+    knows only the one of the repository, not of a story worktree or of `--config-dir`."""
+    if found := busstore.secret_class(text, configs=busfacts.config_files(info['flow'], info)):
+        raise busstore.SecretRefused(found)
+
+
+def _parts(flow, info):
+    """The parts of a flow with this flow.json."""
+    parts = [FLOW, *side.tasks_of(flow)]
+    if simplestory.is_simple(info):
+        return [simplestory.SIMPLE_ID, *parts]
+    if info.get('kind') != flows.PENDING:
+        return [*(info.get('steps') or {}), conductrec.DESIGN, epicstory.EPIC_ID, *parts]
+    return parts
+
+
 def target(address):
-    """(flow.json, the part) of an address `<flow>/<part>`. FlowError for one that nobody has."""
+    """(flow.json, the part) of an address `<flow>/<part>`. FlowError for one that nobody has. A flow
+    with no flow.json gives its `flow`, `repo` and `git_dir` only."""
     flow, _, part = address.partition('/')
-    info = flows.load_flow(flow) if len(flow) <= MAX_ID else None
+    info, parts = None, []
+    if len(flow) <= MAX_ID and common.FLOW_ID_RE.fullmatch(flow):
+        info = flows.load_flow(flow)
+        info, parts = (info, _parts(flow, info)) if info else _by_hand(flow)
     if info is None:
         raise flows.FlowError(f'unknown address {address!r}: no flow has the id {flow!r}. '
                               'An address is <flow>/<part>')
-    parts = [FLOW, *side.tasks_of(flow)]
-    if simplestory.is_simple(info):
-        parts.insert(0, simplestory.SIMPLE_ID)
-    elif info.get('kind') != flows.PENDING:
-        parts = [*(info.get('steps') or {}), conductrec.DESIGN, epicstory.EPIC_ID, *parts]
     if part not in parts:
         raise flows.FlowError(f'unknown address {address!r}: the parts of the flow {flow} are '
                               f"{', '.join(parts)}")

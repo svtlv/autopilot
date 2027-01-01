@@ -218,6 +218,15 @@ class Log(BusCase):
         self.assertEqual(self.texts(), ['one'])
 
 
+    def test_a_busy_lock_of_the_month_file_ends_the_post_too(self):
+        busstore.post(self.message('one'))
+        with common.file_lock(self.month().with_name(self.month().name + '.lock')), \
+                mock.patch.object(busstore, 'LOCK_WAIT_S', 0.01), \
+                self.assertRaises(common.LockTimeout):
+            busstore.post(self.message('two'))
+        self.assertEqual(self.texts(), ['one'])
+
+
 class Folder(BusCase):
     def test_the_default_and_the_user_config(self):
         self.assertEqual(busstore.folder(), self.bus)

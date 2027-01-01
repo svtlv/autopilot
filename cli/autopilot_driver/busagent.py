@@ -29,14 +29,13 @@ shows old messages again. A session with no `flow.json` keeps it in memory.
     t       each message before this time is read
     ids     the read messages from this time on
 
-Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `conductrec`, `events`, `flows`,
-`notify`, `simplestory` and `termtext`. `supervisor.bus` imports it.
+Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `flows`, `notify` and `termtext`.
+`supervisor.bus` imports it.
 """
 import json
 
-from . import busfacts, busstore, busview, common, conductrec, flows, notify, simplestory
-from .busview import SHOWN
-from .events import DESIGN_MODES
+from . import busfacts, busstore, busview, common, flows, notify
+from .busview import SHOWN, part_of
 from .termtext import brief, count, plain
 
 MARK = 'bus-read-{}.json'  # in the flow folder
@@ -52,12 +51,6 @@ GO_ON = 'Go on with your work.'
 
 class Refused(ValueError):
     """A message that the rules do not permit. The text gives the reason."""
-
-
-def part_of(info, meta):
-    """The part of the address of a session. info: its flow.json or None; meta: its session.json."""
-    design = meta.get('mode') in DESIGN_MODES  # the kind of a design session is `plan`
-    return simplestory.story_of(info, meta) or (conductrec.DESIGN if design else busview.FLOW)
 
 
 def _is_read(mark, message):
@@ -230,7 +223,8 @@ class Agent:
             raise Refused('this is your own address')
         if to == busview.OWNER:
             raise Refused('the owner has no address. The owner reads the channel, so post there')
-        if found := busstore.secret_class(text, self.repo):  # `post` knows the ones of one repository
+        configs = busfacts.config_files(self.flow, flows.load_flow(self.flow))
+        if found := busstore.secret_class(text, self.repo, configs):  # the own runs of this flow
             raise busstore.SecretRefused(found)
         if notify.LogFilter(hidden).feed(text, final=True) != text:
             raise busstore.SecretRefused('secret-value')
@@ -240,6 +234,7 @@ class Agent:
             message.update(channel=self.channel, kind=busstore.MESSAGE)
         else:
             info, part = busview.target(to)
+            busview.refuse_secrets(info, text)
             ended, repo = busfacts.ending(info['flow'], part), info.get('repo')
             message.update(channel=info.get('git_dir') or '', kind=busstore.DIRECT, to=to)
         busstore.post(message, repo=repo, check=lambda old, t: self._check_limits(to, old, t))

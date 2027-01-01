@@ -200,6 +200,7 @@ def _say(texts, to):
         message.update(channel=_here(), kind=busstore.MESSAGE)
     else:
         info, part = _target(to)
+        busview.refuse_secrets(info, text)
         ended, repo = busfacts.ending(info['flow'], part), info.get('repo')
         message.update(channel=info.get('git_dir') or '', kind=busstore.DIRECT, to=to)
     out = {'message': busstore.post(message, repo=repo)['id'], 'to': to}

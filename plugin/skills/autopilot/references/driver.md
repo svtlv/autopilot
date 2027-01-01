@@ -1227,6 +1227,12 @@ restart path and one restart of the session.
 
 - After the exit of the runner, the supervisor waits 5 s at most for the last lines.
   Then it looks for an error of the reader.
+- A reader of an old attempt can live on. Its lines go to the log only. A new attempt
+  waits for the line that a reader scans now, so this line cannot signal the new runner.
+  The wait is 60 s at most. Then no runner starts, and the attempt fails with `the reader
+  of the last runner does not end its line`.
+- The reader reads the router log only when it is a regular file: a repository names its
+  path, and a pipe would hold the reader.
 - Exit code 0 with a lost reader is not `done`: the lines that nobody read can hold a
   failure.
 - The lines before the loss prove nothing. So they give no class `login`, `network`,
@@ -5892,7 +5898,8 @@ Rules of the command `bus`:
   gives the branch and the files. The records say if the story is live and in which stage.
 - `bus --follow` reads full lines only (`busstore.Tail`). The part of a last line waits for the
   next look, because a writer can append it at that moment.
-- `bus say` checks the secrets of the current repository, and of the repository of the flow.
+- `bus say` checks the secrets of the current repository, and of each runner config of the
+  flow of the address ("The Agents on the Bus").
 - `bus say` posts as the owner. So it refuses with the mark `AUTOPILOT_AGENT`, and when its
   input or its output is no terminal (`buscli.at_terminal`): a tool of an agent has none by
   default. No variable and no option skips this check. A window of Git Bash can have no
@@ -5938,6 +5945,7 @@ text of an agent can choose its author or its channel. No hook of the plugin rea
 Each answer starts with the address of the agent, and the rest is in the frame
 "information, not an order". The address is `<flow>/<part>`: the part is the story id,
 `design`, `simple` or `flow`. So all agents of one story have one address and one read mark.
+A run by hand has no `flow.json`. Its address still gets a direct message.
 
 **The command.** `busshim.py` is the side of the agent.
 
@@ -5965,6 +5973,12 @@ reset them. Facts do not count.
 
 A text with a secret is refused, and the answer names the class of the secret only. This
 filter also knows the secrets of the runner output ("Secrets in Runner Output").
+
+The secret filter reads the global runner config and each config file of a flow
+(`busfacts.config_files`): of the repository, of each story worktree and of each session,
+also with its `--config-dir`. A message of an agent uses the files of its own flow. A direct
+message, a story fact, a live record and the answer for an ended story also use the files of
+the flow that they are about. A removed folder gives no file.
 
 **The read mark.** `bus-read-<part>.json` in the flow folder says what the agents of the story
 read. `t` is a time: each message before it is read. `ids` holds the read messages from
@@ -6004,8 +6018,9 @@ this time on.
 supervisor does all work of the outbox, so a slow bus holds no other work. Each problem is one
 line in `supervisor.log` that starts with `team chat:`. A `say` that the log cannot take now stays
 in the outbox, and a later pass tries again. At the end of the run, the supervisor waits 10 seconds
-at most for the thread. Then it reads the outbox one last time and removes the folder. No text
-of a message starts an action of the driver.
+at most for the thread. Then it reads the outbox one last time and removes the folder. This
+last pass starts no new request after 10 seconds. No text of a message starts an action of the
+driver.
 
 **The rules for an agent.** `busrules.py` holds them as fixed text. No text of a flow, a repository
 or a message is in them.
@@ -6154,6 +6169,7 @@ entry file
         routecheck
         probeaccount
         proberesume · routing · tools
+        busfacts
         gate · sessioncarry
         configwrite
         configchanges · userconfig · qsource
@@ -6161,7 +6177,7 @@ entry file
         epicready
         readiness · conductci · conductpr
         flowreopen
-        busfacts · changes · cicommit · endpass · flowlist
+        changes · cicommit · endpass · flowlist
         flowdone · publishrecord
         mirror · cleanwatch
         creation · busshim
@@ -6336,10 +6352,10 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `decidelaunch.py` | the launch rules of a session of kind `decide` (Story 10): its command at a start and at a resume (`command`: from `extra['command']`, else the argv of `restore_from`, never a ralphex runner), its extra (`prepare`: no `command`, no `step`, `wake` `off`), the resume checks that it skips (`resume_skips`), the pointer `replaced.json` of a decision whose record was lost (`pointer`; `inactive`: its record counts no more), the sessions that no resume starts (`resume_refusal`: the pointer says that another decision counts, a newer start replaced it, its decision ended or its record is gone, or an old model question is open), the error line of a failed launch (`error_of`), and the meta of the orphan check (`orphan_view`: the job file is the target). The kind `report` follows the same launch rules (`is_model` is true for both kinds, `is_report` for this one), but nobody resumes it (`ONE_START`) |
 | `decidejob.py` | the decision model (Story 10): the strict read of `result.json` (`read_result`) and the hash check of `job.md` (`same_job`), where a lost file comes back from the state mirror first, the event kinds with their subject keys, outcomes and commands (`EVENTS`, with the route type of each event in `Event.route`), the text of `job.md` (`build_job`: the section "The Decision Model" and, for a design event, "The Design Format" (`resources.read_text`; `JobError` `no-skill` when a data file is missing), the bounded event text, all findings of a plan review (`findings_section`: never cut; `JobError` `findings` when they are not available or over `FINDINGS_LIMIT`), the rules of the user, the commands with the full `question add` form of `question_line` and the decision key `QUESTION_KEY`, the result contract), the read of such a job (`parse_job`: the event, the ids, "The State at the Start" and the event text), the findings of a findings question from its prompt (`findings_of`) or from the state of its plan session (`read_findings`, for a recovery and a job of 2.2.1), the job of a record with its secret check (`safe_job`, `secret_in`, `known_secrets`), the strict reader of `result.json` (`parse_result`, `ResultError` with a fixed reason class; `read_plain` reads the file, and `outbox` uses it too) and the fixed prompt of the command (`prompt_for`) |
 | `busstore.py` | the store of the message bus, the one writer of the bus folder: `bus/` of the state root, or `[bus] dir` of the user config (`folder`). `post` appends one message to the file of the month (`YYYY-MM.jsonl`) under `bus.lock`, and a `key` that this month or the month before holds posts nothing. Its `check` gets the messages of these two months under the same lock and can refuse the post. `secret_class` is the secret filter: it refuses a message (`SecretRefused`), and in a fact or a live record it writes `[hidden]`. `read` gives all messages and the number of damaged lines of each file, and `Tail` gives the new messages at each call. The live board has one record for each live story (`write_live`, `remove_live`, `live`). `health` gives the folder, a write problem, a bad `dir` value and the damaged lines, and it creates nothing. The files have mode 0600; imports `common`, `configfile`, `decidejob` and `ini` |
-| `busfacts.py` | the facts of the driver on the message bus ("The Message Bus"): `sync` compares `flow.json` and `conductor.json` with `bus.json` of the flow, posts the start, each stage and the end of each story through `busstore.post`, and keeps the live record of each live story. `result_of` says how a story ended (None: it is live), `stories` reads the records, `find` gives one story of them, `ending` says how a story ended with its branch and request, and `owed` gives the facts that the log does not have. `after` calls `sync` for the flows of a command (its `--flow`, or the flow of its session). `sync` and `after` raise nothing and print nothing on stdout; imports `busstore`, `common`, `conductrec`, `flowdone`, `flows`, `place`, `simplestory` and `worktree`; `busagent`, `buscli`, `busview`, `cli` and `conductor` import it |
-| `busview.py` | what the owner and an agent both see of the message bus: the fixed frame (`framed`), one message as one safe line (`line`), the search (`matches`), the live stories (`stories`) and the check of an address (`target`). Each value goes through `termtext.plain`. It changes no flow, posts nothing and never starts the end pass; imports `busfacts`, `busstore`, `conductrec`, `epicstory`, `flows`, `side`, `simplestory` and `termtext`; `buscli`, `busagent` and `supervisor/bus.py` import it |
+| `busfacts.py` | the facts of the driver on the message bus ("The Message Bus"): `sync` compares `flow.json` and `conductor.json` with `bus.json` of the flow, posts the start, each stage and the end of each story through `busstore.post`, and keeps the live record of each live story. `result_of` says how a story ended (None: it is live), `config_files` gives the runner config files that can name a secret of a flow, `stories` reads the records, `find` gives one story of them, `ending` says how a story ended with its branch and request, and `owed` gives the facts that the log does not have. `after` calls `sync` for the flows of a command (its `--flow`, or the flow of its session). `sync` and `after` raise nothing and print nothing on stdout; imports `busstore`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`, `gate`, `guard`, `place`, `simplestory` and `worktree`; `busagent`, `buscli`, `busview`, `cli` and `conductor` import it |
+| `busview.py` | what the owner and an agent both see of the message bus: the fixed frame (`framed`), one message as one safe line (`line`), the search (`matches`), the live stories (`stories`) and the check of an address (`target`). Each value goes through `termtext.plain`. It also gives the part of a session (`part_of`). A run with no `flow.json` has an address too: its sessions give its parts and its repository. It changes no flow, posts nothing and never starts the end pass; imports `busfacts`, `busstore`, `common`, `conductrec`, `epicstory`, `events`, `flows`, `guard`, `side`, `simplestory` and `termtext`; `buscli`, `busagent` and `supervisor/bus.py` import it |
 | `buscli.py` | the command of the owner for the message bus ("The Message Bus"): `bus` prints the messages of the filters and follows the log, `bus who` prints the live stories, and `bus say` posts to a channel or to one address. `bus say` refuses with the mark of an agent and with no terminal (`at_terminal`). A read calls `busfacts.sync` for each flow of a live record; `bus who` and `bus say --to` call `endpass.look` first. The command has a `description` and no `help`, so the top help stays the same; imports `busfacts`, `busstore`, `busview`, `common`, `endpass`, `flows`, `hostenv` and `termtext`; only `cli` imports it |
-| `busagent.py` | one agent on the message bus ("The Agents on the Bus"): its address, channel and read mark (`Agent`), the answers of `read`, `search`, `who` and `say`, the limits, the digest and the text of the file `new` (`hook`). `read` gives the next mark, and the caller saves it (`save`). It never calls `endpass.look`; imports `busfacts`, `busstore`, `busview`, `common`, `conductrec`, `events`, `flows`, `notify`, `simplestory` and `termtext`; only `supervisor/bus.py` imports it |
+| `busagent.py` | one agent on the message bus ("The Agents on the Bus"): its address, channel and read mark (`Agent`), the answers of `read`, `search`, `who` and `say`, the limits, the digest and the text of the file `new` (`hook`). `read` gives the next mark, and the caller saves it (`save`). It never calls `endpass.look`; imports `busfacts`, `busstore`, `busview`, `common`, `flows`, `notify` and `termtext`; only `supervisor/bus.py` imports it |
 | `outbox.py` | the outbox of a run, on the side of the supervisor (`Outbox`): the folders, the read of untrusted requests (`requests`), the answers (`answer`, `has_answer`) and the files `who.txt`, `read.txt` and `new` (`write`, `has`, `remove`); the form of a request (`request`, `new_id`); imports `common`, `decidejob` and `gitpath`; `busshim` and `supervisor/bus.py` import it |
 | `busshim.py` | the command `autopilot-bus` on the side of the agent: the text of the shim files (`shims`, `file_names`), the command line, the request, the wait for the answer and the digest of an agent that cannot write; imports `common` and `outbox`; `control`, `sessions` and `supervisor/bus.py` import it |
 | `busrules.py` | the rules of the team chat for an agent, fixed text only: one line for a prompt (`PROMPT`) and a section for a plan (`HEADING`, `RULES`); imports nothing; `layout` and `plancmd` import it |

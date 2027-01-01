@@ -170,9 +170,13 @@ class BusMixin:
                     self.bus_fault(exc)
 
     def answer_requests(self, bus):
-        """Answer each request of the outbox, the oldest first."""
-        busy = False
+        """Answer each request of the outbox, the oldest first. The last pass runs on the main thread,
+        so after END_S it leaves the rest: a slow Git or disk must not hold the end of the run."""
+        busy, end = False, time.monotonic() + END_S
         for rid, request in bus.box.requests():
+            if bus.ended.is_set() and time.monotonic() > end:
+                self.bus_note('outbox: the last pass took too long: the other requests get no answer')
+                break
             self.save_read_marks(bus)
             post, mark = request['command'] == outbox.SAY, None
             waits = time.monotonic() < bus.later.get(rid, 0) and not bus.ended.is_set()

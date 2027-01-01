@@ -281,6 +281,76 @@ class Say(Case):
             'reads the message.'])
         self.assertEqual(self.facts()[-1]['text'], 'hello')
 
+    def test_the_answer_for_an_ended_story_shows_no_secret(self):
+        runner = Path(os.environ['RALPHEX_CONFIG_DIR'])
+        runner.mkdir()
+        (runner / 'config').write_text(f'notify_telegram_token = {TOKEN}\n', encoding='utf-8')
+        self.two_stories()
+        self.step('2', state='done', branch=f'story-{TOKEN}', pr=PR)
+        answer = self.me.say('hello', PEER)
+        self.assertNotIn(TOKEN, answer)
+        self.assertIn(f'branch {busstore.HIDDEN}, request {PR}', self.said(answer)[0])
+
+    def test_a_run_with_no_flow_json_gets_a_direct_message(self):
+        self.two_stories()
+        hand = self.agent('flow', flow='flow-hand', channel=OTHER)
+        meta = {'flow': hand.flow, 'repo': str(self.repo), 'kind': 'run'}
+        common.write_json(common.state_root() / 'sessions' / 'run-1' / 'session.json', meta)
+        with mock.patch.object(common, 'git_common_dir', return_value=Path(OTHER)):
+            self.said(self.me.say('hello', hand.address))
+            self.assertIn('the parts of the flow flow-hand are flow',
+                          self.refused(self.me.say('hello', 'flow-hand/1')))
+        self.assertEqual(self.facts()[-1]['channel'], OTHER)
+        self.assertEqual(self.texts(self.read(hand)), ['hello'])
+
+    def test_a_run_with_no_flow_json_hides_the_secrets_of_each_worktree(self):
+        self.two_stories()
+        hand = self.agent('flow', flow='flow-hand', channel=OTHER)
+        other = self.repo.parent / 'worktree'
+        (other / '.ralphex').mkdir(parents=True)
+        (other / '.ralphex' / 'config').write_text(f'notify_telegram_token = {TOKEN}\n',
+                                                   encoding='utf-8')
+        for sid, repo in (('plan-1', self.repo), ('run-1', other)):
+            meta = {'flow': hand.flow, 'repo': str(repo), 'kind': 'run'}
+            common.write_json(common.state_root() / 'sessions' / sid / 'session.json', meta)
+        with mock.patch.object(common, 'git_common_dir', return_value=Path(OTHER)):
+            self.assertIn('secret-value', self.refused(self.me.say(f'use {TOKEN}', hand.address)))
+        self.assertEqual(self.read(hand), ['No new message.'])
+
+    def config(self, folder, token=TOKEN):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'config').write_text(f'notify_telegram_token = {token}\n', encoding='utf-8')
+
+    def test_a_secret_of_a_story_worktree_stays_out_of_the_log(self):
+        work = self.tmp / 'story-2'
+        self.config(work / '.ralphex')
+        self.two_stories()
+        self.step('2', worktree=str(work))
+        self.assertIn('secret-value', self.refused(self.me.say(f'it is {TOKEN}', PEER)))
+        self.assertEqual(self.facts(), [])
+        self.step('2', branch=f'story-{TOKEN}', pr=PR)
+        self.stages('2', 'plan')
+        self.sync()
+        self.step('2', state='done')
+        self.assertNotIn(TOKEN, self.me.say('hello', PEER))
+        self.sync()
+        self.assertNotIn(TOKEN, repr(self.facts()))
+        self.assertIn(busstore.HIDDEN, repr(self.facts()))
+
+    def test_a_secret_of_the_config_dir_of_a_session_is_refused(self):
+        self.config(self.tmp / 'other')
+        self.two_stories()
+        meta = {'flow': FLOW, 'repo': str(self.repo), 'kind': 'run',
+                'cli_args': ['--config-dir', str(self.tmp / 'other')]}
+        common.write_json(common.state_root() / 'sessions' / 'run-1' / 'session.json', meta)
+        for to in (None, PEER):
+            with self.subTest(to):
+                self.assertIn('secret-value', self.refused(self.me.say(f'it is {TOKEN}', to)))
+        far = self.agent('design', flow='far', channel=OTHER)  # the files of the target count too
+        line, = self.lines(far.say(f'it is {TOKEN}', PEER), far.address)
+        self.assertIn('secret-value', line)
+        self.assertEqual(self.facts(), [])
+
     def test_a_message_that_goes_to_nobody(self):
         self.two_stories()
         for to, reason in ((f'{FLOW}/9', 'the parts of the flow flow-bus are 1, 2, design, epic, flow'),
