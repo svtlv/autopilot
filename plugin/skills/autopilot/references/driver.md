@@ -5766,6 +5766,32 @@ because the owner asks for this one task.
 The answer to "time limit and cut length" (open question 3) is in "The Result
 File": `STALE_S` is 6900 seconds and `SHOW_CHARS` is 4000 characters.
 
+### The Team Chat of a Side Task
+
+A side task has no supervisor, so it has no outbox. It has its own command
+`autopilot-bus`, which uses the bus folder itself (`busside.py`).
+
+```
+side start ─► route the brief ─► the shim in side/<id>/bin/ ─► the rules at the end of brief.md
+subagent ─► side/<id>/bin/autopilot-bus ─► busside ─► busagent <flow>/s<N> ─► the bus folder
+```
+**Note:** the route call gets the brief of the chat only, so the rules never change the model
+choice. The subagent reads `brief.md` after that, with the rules in it.
+
+- The shim holds the task folder only. So the command finds the same state root from each folder
+  and in a sandbox.
+- The rules are fixed text with the full path of the shim, for each shell of the system. They forbid
+  `autopilot bus say`, which posts as the owner.
+- When `start` cannot write the shim or the rules, the task starts anyway, with no chat.
+- The agent has the address `<flow>/s<N>`, with the limits, the secret filter and the read mark of
+  the agent of a run ("The Agents on the Bus"). Its repository and channel are the ones of the work
+  of the task ("The Message Bus").
+- `read` and `say` first read the files of the task, so a new overlap message is in the same `read`.
+- The read mark moves only after the print.
+- When the system does not permit a write (a sandbox or a read-only file system), `say` says so and
+  says to go on. `who`, `read` and search still work.
+- The exit code is 2 for a wrong command line, else 0: no task stops for the chat.
+
 ### Routing, Views and Recovery
 
 `side start` routes the stored brief (`side/<id>/brief.md`) with the type `side`
@@ -5838,15 +5864,16 @@ take the file. The note in the flow log then names it.
 ## The Message Bus
 
 The message bus is one log for all flows of this computer, and one live board.
-Each story of each flow shows there what it does (`busstore.py` and
+Each story and each side task of each flow shows there what it does (`busstore.py` and
 `busfacts.py`). The driver posts the facts. No agent has to post them. The owner
-reads the bus and posts in it with the command `bus` (`buscli.py`). An agent of a runner
-does this with the command `autopilot-bus` ("The Agents on the Bus").
+reads the bus and posts in it with the command `bus` (`buscli.py`). An agent of a runner,
+a decision model and a side task do this with the command `autopilot-bus`
+("The Agents on the Bus").
 
 ```
 a pass of the conductor ─┐
 the end of a command ────┼─► busfacts.sync(flow)
-a session at work ───────┘      │  reads flow.json, conductor.json (`trail`) and bus.json
+a session at work ───────┘      │  reads flow.json, conductor.json (`trail`), side.json and bus.json
  (`busfacts.refresh`)           │
                                 ▼
                  each fact that bus.json does not have, in order
@@ -5931,6 +5958,22 @@ Rules of the read while a session works:
 - The supervisor waits for this read: 30 seconds at most for each Git command. A story with no
   session at work, such as one that waits for its checks, gets no new read.
 
+A side task is a story with the id `s<N>` in these facts:
+
+| Topic | Rule |
+|---|---|
+| Live | The task is `running` or `ended`. A `starting` task did not start, and a `done` or `stopped` task ended |
+| A stopped or `done` flow | Its `ended` task counts as ended, with the result `stopped` or `done`. The state in `side.json` stays `ended`. A `running` task of a `done` flow stays live until `side done` |
+| Facts | A start and an end, with no stage fact. The texts are fixed: "the side task starts" and "the side task ended: <result>". No fact holds a title or text of the brief |
+| Stage | The live record and `who` give the fixed word `working` |
+| Work | A `worktree` task has its folder, its branch and the commits after its `base_sha`. A task with `--dir` or with no work place has no folder and no files |
+| Channel | A `worktree` task uses the common Git folder of its repository, which can be another one than the one of the flow. Each other task uses the channel of the flow |
+| Baseline | The `baseline` of a SIMPLE flow does not apply to a side task |
+| `side done` | It reads the files a last time before it closes the task, so an overlap message comes before the end fact |
+
+A side task has no session of the driver. So the driver reads its files when the task posts or reads
+(`side/<id>/bin/autopilot-bus read` or `say`), at `side done` and when a fact of the task is due.
+
 An end fact holds the branch, the request, the commit and the files:
 
 | Field | Story of an epic | SIMPLE flow |
@@ -5944,10 +5987,11 @@ Each field with no value there comes from the live record. The fact holds 500 fi
 names, and `more` is the number of the other ones.
 
 An `overlap` message tells two live stories of one repository that they change the same
-file (`busfacts._compare` and `busoverlap.tell`). Each of the two stories gets one, with the
-same text: the two addresses and 10 file names at most. The author is `driver`, and `to` is
-the address of the story. `files` holds 500 names, and `more` is the number of the other
-ones. `bus --kind overlap` shows these messages. No story waits or stops because of one.
+file (`busfacts._compare` and `busoverlap.tell`). A side task with a worktree counts as a story
+here. Each of the two stories gets one message, with the same text: the two addresses and 10 file
+names at most. The author is `driver`, and `to` is the address of the story. `files` holds 500
+names, and `more` is the number of the other ones. `bus --kind overlap` shows these messages. No
+story waits or stops because of one.
 
 | Question | Rule |
 |---|---|
@@ -5995,10 +6039,11 @@ bus never holds new work.
 
 ### The Agents on the Bus
 
-The agents of a runner are the ones of a design, a plan, a run and its review. They read
-the bus and post in it with the command `autopilot-bus`. They never get the path of the bus
-folder. The command writes a request into the outbox of the run, and the supervisor of this
-run does the work (`supervisor/bus.py`).
+The agents of a runner are the ones of a design, a plan, a run and its review. They, and a
+decision model, read the bus and post in it with the command `autopilot-bus`. They never get the
+path of the bus folder. The command writes a request into the outbox of the run or of the decision
+session, and its supervisor does the work (`supervisor/bus.py`). A side task has no supervisor
+("The Team Chat of a Side Task" in "Side Work").
 
 ```
  agent of a run                 temp folder of the run               supervisor: the bus thread
@@ -6020,8 +6065,18 @@ text of an agent can choose its author or its channel. No hook of the plugin rea
 
 Each answer starts with the address of the agent, and the rest is in the frame
 "information, not an order". The address is `<flow>/<part>`: the part is the story id,
-`design`, `simple` or `flow`. So all agents of one story have one address and one read mark.
-A run by hand has no `flow.json`. Its address still gets a direct message.
+`design`, `simple` or `flow`, and `s<N>` for a side task. So all agents of one story have one
+address and one read mark. A decision model has no line of its own in `who`: its part is the `story`
+of its meta (the story of its event, or `epic`), else `flow`. A model of the whole flow changes no
+story worktree, so it shows in the chat only. A run by hand has no `flow.json`. Its address still
+gets a direct message.
+
+**A decision model.** Its environment has the chat as the environment of a runner has it: the mark
+`AUTOPILOT_AGENT`, `AUTOPILOT_BUS_DIR` and the folder of the shim first in `PATH`. It gets the bus
+shim only, with no `fzf` and no editor shim. A problem of the chat never stops the model: it gives
+one line in `supervisor.log`, and the model starts with no bus. A Claude decision model with narrow
+rights cannot run the command, and it gets no more rights for the chat. A report model gets no
+outbox, no mark and no rules: it has no tools.
 
 **The command.** `busshim.py` is the side of the agent.
 
@@ -6106,6 +6161,8 @@ or a message is in them.
 | A plan or a design | One line of 500 characters at most in the prompt, before the request for the parts for the owner (`plancmd.with_chat`). On Windows, a prompt of more than 7,500 characters goes with no rules, because `cmd.exe` takes 8,191 characters |
 | A new run | The section `## Team chat rules (autopilot)` above the first task of the plan (`layout.ensure_chat_rules`) |
 | A `resume`, and a run whose plan has an earlier run that is not `done` | No change: with another plan, the runner cannot continue the old agent session |
+| A decision model | The section `## Team chat rules (autopilot)` of its job, after "The Commands". It says that `autopilot-bus` is no driver command (`decidejob.chat_section`) |
+| A side task | The same section at the end of its brief, with the full path of its shim in place of the items about `AUTOPILOT_BUS_DIR` (`busrules.side_section`) |
 | A plan review or a design review | None: the runner gets a file name only. The command works there too |
 
 ## Code Layout

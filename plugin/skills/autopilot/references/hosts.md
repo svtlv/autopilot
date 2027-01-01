@@ -66,6 +66,11 @@ of a plan ("Side Work" in `orchestrator.md`). The chat starts it with
 `AP side start`, runs it in a background subagent and goes on with
 `AP flow next`. The conductor of the flow still starts no subagent.
 
+`side start` prints `brief_file`: the brief that the driver stored for the task.
+With CLI 1.5.0 or newer, this file ends with the team chat rules and the full
+path of the `autopilot-bus` command of the task. So on each host, the subagent
+reads this file, not the temporary brief that the chat wrote.
+
 | Host | Start | End signal | Fallback |
 |---|---|---|---|
 | Claude Code | The `Agent` tool in the background, with the model of the route and, when the tool takes it, the effort. Pass `--host claude` to `side start` | The `SIDE <id> ended` line of `flow next`, and faster the background-task notification | The subagent wrote no result file: give its final message with `AP side done --flow <flow> --id <id> --result-file <file>` |

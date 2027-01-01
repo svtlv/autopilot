@@ -204,13 +204,13 @@
 - Modify: `AGENTS.md`, `README.md`, `plugin/README.md`, `docs/releases/v1.5.0.md`
 - Modify: `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md` (`metadata.version`)
 
-- [ ] `driver.md`: describe the chat of a decision model and of a side task, the side facts and the live state.
-- [ ] `orchestrator.md` and `hosts.md`: say that the `brief_file` that `side start` prints holds the chat rules. The subagent reads this file, not the temporary brief of the chat.
-- [ ] If a plugin document names a new CLI command, add its `CONTRACT` entry.
-- [ ] `AGENTS.md`: add the rules for `busside.py`, for side tasks as stories and for the environment of a decision model.
-- [ ] `README.md`, `plugin/README.md` and the release notes: say that decision models and side tasks use the chat.
-- [ ] Set the plugin version to 2.30.0 in all places of "A later plugin release".
-- [ ] Run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`. All tests must pass.
+- [x] `driver.md`: describe the chat of a decision model and of a side task, the side facts and the live state.
+- [x] `orchestrator.md` and `hosts.md`: say that the `brief_file` that `side start` prints holds the chat rules. The subagent reads this file, not the temporary brief of the chat.
+- [x] If a plugin document names a new CLI command, add its `CONTRACT` entry.
+- [x] `AGENTS.md`: add the rules for `busside.py`, for side tasks as stories and for the environment of a decision model.
+- [x] `README.md`, `plugin/README.md` and the release notes: say that decision models and side tasks use the chat.
+- [x] Set the plugin version to 2.30.0 in all places of "A later plugin release".
+- [x] Run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`. All tests must pass.
 
 ## Post-Completion
 
