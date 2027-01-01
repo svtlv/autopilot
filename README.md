@@ -46,11 +46,11 @@ Install the CLI first. Then install the plugin, if you want to use a chat.
 ```
  1. CLI ──► Homebrew or install script
  2. Dependencies ──► Ralphex, and Agrouter or fixed models
- 3. Plugin (chat path only) ──► one marketplace, in Claude Code or Codex
+ 3. Plugin (for the chat path) ──► one marketplace, in Claude Code or Codex
  4. Setup of the repository ──► autopilot setup (a chat can do it at the first task)
 ```
 
-**Note:** steps 1, 2 and 4 are for the terminal path too. Step 3 is only for a chat. In a chat you can skip step 4: the first task starts the setup when it is necessary ([Use It](#use-it)).
+**Note:** steps 1, 2 and 4 are for the terminal path too. Step 3 is for a chat. On the terminal path, the plugin adds one thing only: an agent sees a team chat message during a task ([See What All Flows Do](#see-what-all-flows-do)). In a chat you can skip step 4: the first task starts the setup when it is necessary ([Use It](#use-it)).
 
 ### Install the CLI
 
@@ -84,6 +84,8 @@ The plugin comes from one of two marketplaces. Add only one of them. Both market
 |---|---|---|
 | `svtlv-cc-stuff` | `claude plugin marketplace add svtlv/cc-stuff` and `claude plugin install autopilot@svtlv-cc-stuff` | `codex plugin marketplace add svtlv/cc-stuff` and `codex plugin add autopilot@svtlv-cc-stuff` |
 | `svtlv-autopilot` (this repository) | `claude plugin marketplace add svtlv/autopilot` and `claude plugin install autopilot@svtlv-autopilot` | `codex plugin marketplace add svtlv/autopilot` and `codex plugin add autopilot@svtlv-autopilot` |
+
+In Codex, then start `codex`, run `/hooks` and trust the autopilot hooks. Without this step, Codex runs no autopilot hook. Do it again after each plugin update.
 
 The plugin calls the installed `autopilot` command. The finder `plugin/scripts/find_cli.py` finds it and checks its version against `plugin/scripts/cli-versions.json` (now `>=1.1.0,<2.0.0`). With no CLI or a wrong version, a skill shows the install or upgrade message, and a hook stays silent. The plugin also has a `session-start` hook, so a new chat hears about unwatched work. More is in [Install](./plugin/README.md#install).
 
@@ -138,6 +140,8 @@ you, in a terminal ─► autopilot bus say ────────────
 ```
 **Note:** three writers use one log. An agent never waits for a reply, and a run goes on when the chat does not work.
 
+With CLI 1.5.0 and the plugin 2.31.0 or newer, an agent of a run sees a new direct, overlap or owner message after its next tool call, one time. This needs the plugin in the tool that runs the agent (Claude Code or Codex), also for a flow from a terminal. Without the plugin, the agent sees the message when it runs `autopilot-bus read`. `autopilot doctor --json` shows in `bus_hook` if the hook ran.
+
 When two live stories of one repository change the same file, the driver posts one message to each of them. A side task with a worktree counts as a story here. So you see the overlap before the merge. No story waits or stops because of it.
 
 You can start two flows in one checkout. With CLI 1.5.0 or newer, when a flow moves its files into a new worktree, it leaves the plan, the epic and the backlog items of the other open flow in the checkout. A file that no flow recorded goes with the flow that moves first ([the rules](./plugin/skills/autopilot/references/driver.md#the-files-of-another-flow)).
@@ -159,7 +163,7 @@ The setup gate offers these updates: before new work, a chat asks one timed ques
 | Plugin from `svtlv-autopilot`, Claude Code | `claude plugin marketplace update svtlv-autopilot` and then `claude plugin update autopilot@svtlv-autopilot` |
 | Plugin from `svtlv-autopilot`, Codex | `codex plugin marketplace upgrade svtlv-autopilot` and then `codex plugin add autopilot@svtlv-autopilot` again |
 
-Codex has no `plugin update` command. For `svtlv-cc-stuff`, `codex plugin marketplace upgrade` sees no change in the marketplace repository, so run `codex plugin add` again to get the new plugin version.
+Codex has no `plugin update` command. For `svtlv-cc-stuff`, `codex plugin marketplace upgrade` sees no change in the marketplace repository, so run `codex plugin add` again to get the new plugin version. After each plugin update, start `codex`, run `/hooks` and trust the autopilot hooks again.
 
 A new plugin version can need a newer CLI. Then a skill shows the upgrade message: upgrade the CLI first. The Linux and macOS install script keeps the old version folder, so a running flow goes on. `brew upgrade` removes it, and the Windows script replaces its files: end or pause each flow before these two upgrades. Do not run the install script again for the same version while a flow runs.
 

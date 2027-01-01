@@ -7,11 +7,13 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
@@ -113,6 +115,23 @@ class TheScript(Case):
         self.assertEqual(self.entries(), ['hook-claude'])
         self.assertEqual(target.read_bytes(), ANSWER)
 
+    @unittest.skipUnless(can_link(), 'no symlinks')
+    def test_the_mark_follows_no_link(self):
+        target = self.tmp / 'target'
+        target.write_bytes(b'text')
+        os.symlink(target, self.box / 'hook-claude')
+        os.symlink(self.tmp / 'absent', self.box / 'hook-codex')
+        self.call(CLAUDE)
+        self.call(CODEX)
+        self.assertEqual(target.read_bytes(), b'text')
+        self.assertFalse((self.tmp / 'absent').exists())
+
+    def test_an_error_of_the_script_ends_with_exit_code_0(self):
+        with mock.patch.dict(os.environ, AUTOPILOT_BUS_DIR=str(self.box)), \
+                mock.patch.object(sys, 'stdin', None), self.assertRaises(SystemExit) as end:
+            runpy.run_path(bus_hook.__file__, run_name='__main__')  # no stdin: `main` raises
+        self.assertEqual(end.exception.code, 0)
+
     @unittest.skipUnless(hasattr(os, 'mkfifo'), 'no FIFO')
     def test_a_fifo_is_removed_and_the_hook_does_not_wait(self):
         os.mkfifo(self.new)
@@ -120,21 +139,29 @@ class TheScript(Case):
         self.assertEqual(self.entries(), ['hook-claude'])
 
 
+class TheManifest(unittest.TestCase):
+    def test_each_tool_call_starts_bus_sh_and_nothing_else(self):
+        hooks = json.loads((ROOT / 'plugin/hooks/hooks.json').read_text(encoding='utf-8'))['hooks']
+        found = [(group['matcher'], [hook['command'] for hook in group['hooks']])
+                 for group in hooks['PostToolUse']]
+        self.assertEqual(found, [('*', ['bash "${CLAUDE_PLUGIN_ROOT}/hooks/bus.sh"'])])
+
+
 @unittest.skipUnless(BASH, 'no working bash')
 class TheShell(Case):
     """`bus.sh` with a fake Python first on `PATH`: it records that it started."""
 
-    def run_hook(self, **extra):
+    def run_hook(self, then='', only=False, **extra):
+        """then: more shell text of the fake Python. only: PATH holds no other folder."""
         bindir = self.tmp / 'bin'
         bindir.mkdir(exist_ok=True)
         self.started = self.tmp / 'started'
         for name in ('python3', 'python', 'py'):
             fake = bindir / name
-            fake.write_text(f'#!/bin/sh\n: > "{self.started.as_posix()}"\n', encoding='utf-8',
-                            newline='\n')
+            fake.write_bytes(f'#!/bin/sh\n: > "{self.started.as_posix()}"\n{then}\n'.encode())
             fake.chmod(0o755)
         env = {name: value for name, value in os.environ.items() if name != 'AUTOPILOT_BUS_DIR'}
-        env['PATH'] = str(bindir) + os.pathsep + env.get('PATH', '')
+        env['PATH'] = str(bindir) + ('' if only else os.pathsep + env.get('PATH', ''))
         env.update(extra)
         return subprocess.run([BASH, HOOK.as_posix()], input='{}', env=env, cwd=str(self.tmp),
                               capture_output=True, text=True, encoding='utf-8', timeout=60)
@@ -148,6 +175,24 @@ class TheShell(Case):
         done = self.run_hook(AUTOPILOT_BUS_DIR=str(self.box))
         self.assertEqual((done.returncode, done.stderr), (0, ''))
         self.assertTrue(self.started.exists(), 'the fake Python is not first: the check has no use')
+
+    def assert_silent(self, root=ROOT / 'plugin', **how):
+        done = self.run_hook(AUTOPILOT_BUS_DIR=str(self.box), PLUGIN_ROOT=str(root), **how)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, '', ''))
+
+    def test_each_problem_gives_no_output_and_exit_code_0(self):
+        ran = self.tmp / 'ran'
+        with self.subTest('the script fails'):  # the check of `bus.sh` (`-c`) passes
+            self.assert_silent(then=f'[ "$1" = -c ] && exit 0\n: > "{ran.as_posix()}"\n'
+                                    'echo problem >&2\nexit 2')
+            self.assertTrue(ran.exists())
+        with self.subTest('no working Python'):
+            self.assert_silent(then='exit 1', only=True)
+        with self.subTest('no script'):
+            ran.unlink()
+            self.assert_silent(self.tmp / 'empty',
+                               then=f'[ "$1" = -c ] && exit 0\n: > "{ran.as_posix()}"')
+            self.assertFalse(ran.exists())
 
 
 if __name__ == '__main__':

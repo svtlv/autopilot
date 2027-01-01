@@ -8,13 +8,14 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from test_autopilot_bus_agents import Case, ME, PEER  # noqa: E402
 from test_plugin_calls_cli import BASH  # noqa: E402
-from autopilot_driver import common  # noqa: E402
+from autopilot_driver import busagent, common  # noqa: E402
 
 PLUGIN = TESTS.parent / 'plugin'
 HOOK = PLUGIN / 'hooks/bus.sh'
@@ -73,6 +74,14 @@ class TheList(Marks):
             (box / f'hook-{host}').touch()
         self.sup.close_bus()
         self.assertEqual(self.saved(), ['claude', 'codex'])
+
+    def test_a_fault_of_the_chat_log_does_not_hide_a_mark(self):
+        self.sup = self.supervisor('2')
+        with mock.patch.object(busagent.Agent, 'of_session', side_effect=OSError('no log')):
+            box = Path(self.sup.runner_env()['AUTOPILOT_BUS_DIR'])
+            (box / 'hook-claude').touch()
+            self.sup.close_bus()
+        self.assertEqual(self.saved(), ['claude'])
 
 
 if __name__ == '__main__':
