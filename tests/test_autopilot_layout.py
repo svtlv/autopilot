@@ -2,6 +2,7 @@
 import argparse
 import ast
 import contextlib
+import functools
 import io
 import inspect
 import json
@@ -26,6 +27,7 @@ from autopilot_driver import hostenv, supervisor  # noqa: E402
 from autopilot_driver.cli import build_parser  # noqa: E402
 
 SKILLS = ROOT / 'plugin/skills'
+DRIVER_REFERENCE = SKILLS / 'autopilot/references/driver.md'
 
 MAX_MODULE_LINES = 600
 MAX_ENTRY_LINES = 40
@@ -193,6 +195,24 @@ class DriverLayout(unittest.TestCase):
         self.assertLess({'common', 'supervisor.prompts', 'supervisor.restore'},
                         imports['supervisor.core'])
         self.assertIsNone(import_cycle(imports))
+
+    def test_the_code_layout_of_the_reference_shows_each_module_above_its_imports(self):
+        text = DRIVER_REFERENCE.read_text(encoding='utf-8').split('\n## Code Layout\n')[1]
+        modules = {path.relative_to(PACKAGE).with_suffix('').as_posix() for path in package_modules()}
+        rows = re.findall(r'^\| `([\w/]+)\.py` \|', text, re.M)
+        self.assertEqual(sorted(rows), sorted(modules - {'__init__'}))  # one row for each module
+        diagram = text.split('entry file\n')[1].split('```')[0]
+        lines = [re.findall(r'\w+', line) for line in diagram.splitlines()]
+        level = {name: n for n, names in enumerate(lines) for name in names}
+        self.assertEqual(sum(map(len, lines)), len(level))  # no module is there two times
+        uses = {}  # the diagram shows the supervisor as one module
+        for name, used in file_imports().items():
+            uses.setdefault(name.split('.')[0], set()).update(use.split('.')[0] for use in used)
+        del uses['']
+        self.assertEqual(set(level), set(uses))
+        wrong = [f'{name} imports {use}' for name, used in uses.items()
+                 for use in used - {name, ''} if level[use] <= level[name]]
+        self.assertEqual(sorted(wrong), [])
 
     def test_the_finder_of_import_cycles(self):
         init = 'sub/__init__.py'
@@ -393,6 +413,7 @@ def help_texts(parser, name):
                 yield from help_texts(child, f'{name} {sub}')
 
 
+@functools.lru_cache(maxsize=1)  # two tests read the whole package
 def file_imports(package=PACKAGE):
     """{file: the files of the package that it imports}, also inside a function. The name of a file
     is its path with dots: `supervisor.core`, `supervisor` (its __init__.py) and '' (the package)."""

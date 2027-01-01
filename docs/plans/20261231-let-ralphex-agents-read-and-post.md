@@ -243,13 +243,14 @@
 **Files:**
 - Modify: `plugin/skills/autopilot/references/driver.md`
 - Modify: `AGENTS.md`, `README.md`, `plugin/README.md`, `docs/releases/v1.5.0.md`
+- Modify: `tests/test_autopilot_layout.py` (the Code Layout diagram and table agree with the modules), layer notes of `busview.py` and `busshim.py`
 - Modify: `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md` (`metadata.version`)
 
-- [ ] `driver.md`: add the agent side to "The Message Bus" (outbox, commands, limits, rules, read mark, `new` file). Add the new modules to "Code Layout". Describe the reader restart and `AUTOPILOT_BUS_DIR`.
-- [ ] `AGENTS.md`: add the rules for the outbox, the rule text and `AUTOPILOT_AGENT`. Add the fence variables to "Autopilot Test Isolation".
-- [ ] `README.md`, `plugin/README.md` and the release notes: say what agents can do and that the owner posts from a terminal.
-- [ ] Set the plugin version to 2.29.0 in all places of "A later plugin release".
-- [ ] Run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`. All tests must pass.
+- [x] `driver.md`: add the agent side to "The Message Bus" (outbox, commands, limits, rules, read mark, `new` file). Add the new modules to "Code Layout". Describe the reader restart and `AUTOPILOT_BUS_DIR`.
+- [x] `AGENTS.md`: add the rules for the outbox, the rule text and `AUTOPILOT_AGENT`. Add the fence variables to "Autopilot Test Isolation".
+- [x] `README.md`, `plugin/README.md` and the release notes: say what agents can do and that the owner posts from a terminal.
+- [x] Set the plugin version to 2.29.0 in all places of "A later plugin release".
+- [x] Run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`. All tests must pass.
 
 ## Post-Completion
 

@@ -14,7 +14,7 @@ terminal.
   calls them too. `buscli` does this work first.
 
 Layer: it imports `busfacts`, `busstore`, `conductrec`, `epicstory`, `flows`, `side`, `simplestory` and
-`termtext`. `buscli` and `busagent` import it.
+`termtext`. `buscli`, `busagent` and `supervisor.bus` import it.
 """
 from pathlib import Path
 import time

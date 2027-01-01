@@ -21,7 +21,7 @@ supervisor sets the author.
   text comes from standard input only.
 - The exit code is 2 for a wrong command line, else 0: the chat is help, and no agent stops for it.
 
-Layer: it imports `common` and `outbox`. `control` and `sessions` import it.
+Layer: it imports `common` and `outbox`. `control`, `sessions` and `supervisor.bus` import it.
 """
 import contextlib
 import json
