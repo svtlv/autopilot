@@ -139,8 +139,11 @@ class SurviveMixin:
         bindir = self.run_tmp / 'bin'
         box = self.bus and self.bus.box.path  # a run with no served outbox has no bus command
         if decidelaunch.is_decide(self.meta):  # the bus shim only
-            if box and not all((bindir / name).is_file() for name in busshim.file_names()):
-                busshim.write(common.make_dirs(bindir), box)
+            try:  # before Python 3.14, `is_file` raises for a folder with no access
+                if box and not all((bindir / name).is_file() for name in busshim.file_names()):
+                    busshim.write(common.make_dirs(bindir), box)
+            except OSError as exc:  # the chat never stops a model
+                self.bus_fault(exc)
         elif not all((bindir / name).is_file() for name in shim_files(box)):
             write_shims(self.sdir, bindir, box)
 

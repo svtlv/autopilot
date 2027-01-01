@@ -14,7 +14,7 @@ Note: the bus is a view of the flow records, so each read first posts the facts 
   when its input or its output is no terminal: a tool of an agent has none by default. An agent posts
   with `autopilot-bus`. No variable and no option skips the check.
 - `say` posts to the channel of the current repository. `say --to` posts to the channel of the
-  flow of the address, so it works in each folder.
+  address (`busfacts.target_channel`), so it works in each folder.
 - A problem of the bus and a refused secret end the command with one `error` line. It holds the
   class of the secret only.
 
@@ -202,7 +202,7 @@ def _say(texts, to):
         info, part = _target(to)
         busview.refuse_secrets(info, text)
         ended, repo = busfacts.ending(info['flow'], part), info.get('repo')
-        message.update(channel=info.get('git_dir') or '', kind=busstore.DIRECT, to=to)
+        message.update(channel=busfacts.target_channel(info, part), kind=busstore.DIRECT, to=to)
     out = {'message': busstore.post(message, repo=repo)['id'], 'to': to}
     if ended:
         out['ended'] = {name: value and plain(value) for name, value in ended.items()}

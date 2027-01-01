@@ -42,7 +42,7 @@ A side task (`side`) is a story with the id `s<N>` (`_side_stories`):
 - It is live while it is `running` or `ended`, and its result is `done` or `stopped`. An `ended` task
   of a stopped or `done` flow counts as ended, with that result.
 - It has no stage fact: its stage is the word WORKING. Its facts hold no title and no text of the
-  brief.
+  brief. Its trail is WORKING once it ran (`ran`), so a start that did not go out is not lost.
 - A worktree task works in its folder, on its branch, from its `base_sha`, and its channel is its
   repository. A task with `--dir` or with no work place has no folder and no files.
 - The baseline of a SIMPLE flow does not apply to it.
@@ -147,7 +147,7 @@ def _side_stories(info, record):
         if work.get('kind') != 'worktree':
             work = {}  # `--dir`, or no work place: no folder and no files
         out.append(Story(
-            id=sid, trail=[], stage=WORKING,
+            id=sid, trail=[WORKING] if task.get('ran') else [], stage=WORKING,
             result={'done': flows.DONE, 'stopped': STOPPED, 'ended': end}.get(state),
             started=state != 'starting', waits=False,
             place=[work.get('path'), work.get('branch'), None], side_work=work))
@@ -191,10 +191,19 @@ def _live_of(flow, sid):
 
 
 def side_place(flow, sid):
-    """(repository, channel) of the work of the side task sid, for its agent on the bus."""
+    """(repository, channel) of the side task sid. FlowError: the flow does not have it."""
     info, record, story = find(flow, sid)
+    if story is None:
+        raise flows.FlowError(f'unknown address {flow}/{sid}: the side task is not in the flow')
     work = _work(info, record, story)
     return work['repo'], _channel(info, work, _live_of(flow, sid))
+
+
+def target_channel(info, part):
+    """The channel of a direct message to the part of the flow: a side task can have its own."""
+    if side.ID_RE.fullmatch(part):
+        return side_place(info['flow'], part)[1]
+    return info.get('git_dir') or ''
 
 
 def owed(mark, story):
@@ -264,8 +273,8 @@ def _work(info, record, story):
         work = story.side_work
         base = [work.get('base_sha')]
         return {'folder': work.get('path'), 'repo': work.get('repo') or repo,
-                'branch': work.get('branch'), 'bases': base, 'since': base, 'commit': None,
-                'request': None}
+                'channel': work.get(side.CHANNEL), 'branch': work.get('branch'), 'bases': base,
+                'since': base, 'commit': None, 'request': None}
     if not simplestory.is_simple(info):
         step = info['steps'][story.id]
         return {'folder': step.get('worktree'), 'repo': repo, 'branch': step.get('branch'),
@@ -286,8 +295,8 @@ def _work(info, record, story):
 def config_files(flow, info):
     """The runner config files that can name a secret of a flow: of its repository, of each work
     folder of its record and of each session, also with `--config-dir`. A story branch can have its
-    own config, and so can the worktree and the repository of a side task. info: flow.json, or None.
-    A removed folder gives no file."""
+    own config, and so can the worktree, the repository or the `--dir` folder of a side task. info:
+    flow.json, or None. A removed folder gives no file."""
     info = info or {}
     runs = [(folder, ()) for folder in (
         info.get('repo'), (info.get('run') or {}).get('path'), epicstory.worktree_of(info),
@@ -296,6 +305,8 @@ def config_files(flow, info):
         work = task.get('work') or {}
         if work.get('kind') == 'worktree':
             runs += [(work.get('path'), ()), (work.get('repo'), ())]
+        elif work.get('kind') == 'dir' and work.get('path'):  # also of the repository around it
+            runs += [(top, ()) for top in (work['path'], *gitpath.checkout_tops(work['path']))]
     for sid, meta in guard.session_metas().items():
         if meta.get('flow') == flow:
             state = common.read_dict(common.state_root() / 'sessions' / sid / 'state.json')
@@ -318,10 +329,12 @@ def ending(flow, sid):
 
 def _channel(info, work, old):
     """The common Git folder of the repository of the work: files of two repositories never compare.
-    old: the live record before or {}; it keeps the answer for a repository that is gone."""
+    old: the live record before or {}. It and the side record (work) keep the answer for a
+    repository that is gone. With neither of them, the answer is '': never the channel of the flow."""
     if work['repo'] == info.get('repo'):
         return info.get('git_dir') or ''
-    return str(common.git_common_dir(work['repo']) or '') or old.get('channel') or ''
+    return work.get('channel') or str(common.git_common_dir(work['repo']) or '') \
+        or old.get('channel') or ''
 
 
 def _live_record(info, story, work, old, started):

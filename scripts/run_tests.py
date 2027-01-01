@@ -181,6 +181,9 @@ ALONE = (
     # a pass of the report line waits 2 s for a lock that the test holds: on a busy machine the hold
     # is longer, and the pass gives up
     'test_autopilot_reportline.Together',
+    # the test of the time limit gives the model 2 s and then waits for its end: on a busy machine
+    # the model does not report its start in time
+    'test_autopilot_decision_kill.Runs',
 )
 
 

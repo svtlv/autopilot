@@ -26,6 +26,8 @@ On 2026-12-31, `StoryKill.test_a_kill_in_the_plan_stage_and_in_the_run_stage` (`
 
 On 2027-01-01, `StoryEndRule.test_the_live_conductor_waits_until_each_story_ended` of the same file failed in a full run in the same way. The two tests and `StoryEndRule` now wait for the state `waiting`.
 
+On 2027-01-01, a full run on 4 CPUs (load 14 to 20) had two failed runs. `LIMIT_S` ended `test_autopilot_epic_scenario.py`. `Runs.test_a_slow_model_hits_the_time_limit` (`tests/test_autopilot_decision_kill.py`) failed, and its class is now in `ALONE`. Both files passed alone: 586 and 24 seconds.
+
 The open question: is a test that depends on the load of other programs worth a change? CI has no such load.
 
 ## Acceptance criteria

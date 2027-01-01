@@ -87,7 +87,8 @@ def line(message, search=''):
 
 def live_records(channel):
     """The live records of one channel, or of all of them (None)."""
-    return [record for record in busstore.live() if channel in (None, record.get('channel'))]
+    return [record for record in busstore.live()
+            if channel is None or (channel and record.get('channel') == channel)]
 
 
 def stories(channel, max_files=None):
@@ -147,9 +148,9 @@ def refuse_secrets(info, text):
         raise busstore.SecretRefused(found)
 
 
-def _parts(flow, info):
-    """The parts of a flow with this flow.json."""
-    parts = [FLOW, *side.tasks_of(flow)]
+def _parts(info, tasks):
+    """The parts of a flow with this flow.json and these side tasks."""
+    parts = [FLOW, *tasks]
     if simplestory.is_simple(info):
         return [simplestory.SIMPLE_ID, *parts]
     if info.get('kind') != flows.PENDING:
@@ -158,17 +159,22 @@ def _parts(flow, info):
 
 
 def target(address):
-    """(flow.json, the part) of an address `<flow>/<part>`. FlowError for one that nobody has. A flow
-    with no flow.json gives its `flow`, `repo` and `git_dir` only."""
+    """(flow.json, the part) of an address `<flow>/<part>`. FlowError for one that nobody has, and
+    for a side task that did not start: the next task can get its id. A flow with no flow.json gives
+    its `flow`, `repo` and `git_dir` only."""
     flow, _, part = address.partition('/')
-    info, parts = None, []
+    info, parts, tasks = None, [], {}
     if len(flow) <= MAX_ID and common.FLOW_ID_RE.fullmatch(flow):
         info = flows.load_flow(flow)
-        info, parts = (info, _parts(flow, info)) if info else _by_hand(flow)
+        # one read: a task that a roll back removes between two reads must not pass the check
+        tasks = side.tasks_of(flow) if info else {}
+        info, parts = (info, _parts(info, tasks)) if info else _by_hand(flow)
     if info is None:
         raise flows.FlowError(f'unknown address {address!r}: no flow has the id {flow!r}. '
                               'An address is <flow>/<part>')
     if part not in parts:
         raise flows.FlowError(f'unknown address {address!r}: the parts of the flow {flow} are '
                               f"{', '.join(parts)}")
+    if side.may_roll_back(tasks.get(part, {})):
+        raise flows.FlowError(f'no message goes to {address}: this side task did not start')
     return info, part

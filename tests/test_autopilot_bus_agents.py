@@ -426,6 +426,24 @@ class DecisionEnvironment(Case):
             sup.rewrite_shims()  # nothing is lost
         write.assert_not_called()
 
+    def test_a_lost_shim_that_cannot_come_back_never_stops_the_model(self):
+        sup = self.model(story='2')
+        sup.decide_env()
+        shutil.rmtree(sup.run_tmp / 'bin')
+        with mock.patch.object(busshim, 'write', side_effect=PermissionError(13, 'Permission denied')):
+            sup.rewrite_shims()  # it raises nothing: the caller would stop the model
+        line, = self.errors.getvalue().splitlines()
+        self.assertIn('PermissionError (Permission denied)', line)
+
+    def test_a_shim_folder_with_no_access_never_stops_the_model(self):
+        sup = self.model(story='2')
+        sup.decide_env()
+        # the answer of `is_file` before Python 3.14
+        with mock.patch.object(Path, 'is_file', side_effect=PermissionError(13, 'Permission denied')):
+            sup.rewrite_shims()
+        line, = self.errors.getvalue().splitlines()
+        self.assertIn('PermissionError (Permission denied)', line)
+
     def test_with_no_outbox_the_model_gets_no_bus(self):
         for error in (None, OSError(28, 'No space left on device')):
             with self.subTest(error=error), \

@@ -121,9 +121,13 @@ class Agent:
     def is_direct(self, message):
         return message.get('to') == self.address
 
+    def _own_channel(self, message):
+        """True for a message of the own channel. An agent with no channel has no such message."""
+        return bool(self.channel) and message['channel'] == self.channel
+
     def sees(self, message):
         """True for a message that `read` can show to this agent."""
-        return (self.is_direct(message) or message['channel'] == self.channel) \
+        return (self.is_direct(message) or self._own_channel(message)) \
             and message['author'] != self.address and not _is_stage(message)
 
     def read(self):
@@ -160,7 +164,7 @@ class Agent:
         if not text:
             return self._answer(title, [f'The search has no text. {GO_ON}'])
         found = [message for message in busstore.read()[0]
-                 if (everywhere or message['channel'] == self.channel)
+                 if (everywhere or self._own_channel(message))
                  and not _is_stage(message) and busview.matches(message, text)][::-1]
         lines = _short_lines(found, text)
         if len(found) > len(lines):
@@ -236,9 +240,13 @@ class Agent:
             info, part = busview.target(to)
             busview.refuse_secrets(info, text)
             ended, repo = busfacts.ending(info['flow'], part), info.get('repo')
-            message.update(channel=info.get('git_dir') or '', kind=busstore.DIRECT, to=to)
+            message.update(channel=busfacts.target_channel(info, part), kind=busstore.DIRECT, to=to)
         busstore.post(message, repo=repo, check=lambda old, t: self._check_limits(to, old, t))
         lines = ['Posted. Do not wait for a reply.']
+        if to is None and not self.channel:  # the owner reads it with `AP bus`
+            lines.append('Your story has no channel, so `read` shows this message to no agent. A '
+                         'search with `--all` can still find it. To reach an agent, send a direct '
+                         'message.')
         if ended:
             facts = ', '.join(f'{name} {plain(value)}' for name, value in ended.items() if value)
             lines.append(f'The story {to} ended ({facts}), so no agent of it reads the message.')

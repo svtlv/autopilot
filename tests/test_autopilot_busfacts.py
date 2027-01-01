@@ -756,6 +756,16 @@ class SideTasks(TwoStories):
             self.sync()
         self.assertEqual(self.facts()[-1]['channel'], str(other / '.git'))
 
+    def test_a_task_of_a_gone_repository_never_gets_the_channel_of_the_flow(self):
+        self.flow()
+        lib = str(self.tmp / 'lib')
+        self.task(state='done', work={'repo': lib, 'channel': f'{lib}/.git'})
+        self.task('s2', state='done', work={'repo': lib})  # a record with no channel
+        info = flows.load_flow(FLOW)
+        with mock.patch.object(common, 'git_common_dir', return_value=None):
+            found = [busfacts.target_channel(info, part) for part in ('s1', 's2', '1')]
+        self.assertEqual(found, [f'{lib}/.git', '', CHANNEL])
+
     def test_the_config_copy_and_the_plans_folder_of_another_repository(self):
         lib, places = self.tmp / 'lib', (self.tmp / 'lib-s1', self.tmp / 'lib-s2')
         for folder in (lib, self.repo, *places):
@@ -886,6 +896,18 @@ class Faults(Records):
                 common.file_lock(common.flow_dir(FLOW) / busfacts.LOCK):
             self.assertEqual((self.new_keys(), self.live()), ([], {}))
         self.assertEqual(self.new_keys(), ['1/1/start'])
+
+    def test_a_side_task_that_ends_while_the_post_of_its_start_waits_gets_both_facts(self):
+        self.flow()
+        self.task(ran=START_T)
+        with mock.patch.object(busstore, 'post', side_effect=OSError('no space')):
+            self.sync()
+        self.task(state='done')
+        self.task('s2', state='done')  # a record of an older CLI has no `ran`: it is no news
+        self.assertEqual(self.new_keys(), [])
+        self.t += 60
+        self.assertEqual(self.new_keys(), ['s1/1/start', 's1/1/end'])
+        self.assertEqual((self.new_keys(), self.live()), ([], {}))
 
     def test_an_unknown_flow_makes_no_folder(self):
         self.assertEqual((self.sync(), self.state.exists()), ('', False))

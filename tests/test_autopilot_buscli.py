@@ -390,6 +390,15 @@ class Say(Case):
         self.assertEqual(self.say('--to', f'{FLOW}/simple', 'hello')['ended'],
                          {'result': 'done', 'branch': 'run-1', 'request': PR})
 
+    def test_a_direct_message_to_a_side_task_goes_to_the_channel_of_its_work(self):
+        self.epic()
+        lib = self.tmp / 'lib'
+        lib.mkdir()
+        self.task(work={'repo': str(lib)})
+        with mock.patch.object(common, 'git_common_dir', return_value=lib / '.git'):
+            self.say('--to', f'{FLOW}/s1', 'hello')
+        self.assertEqual(self.facts()[-1]['channel'], str(lib / '.git'))
+
     def test_the_addresses_of_a_flow(self):
         self.epic()
         common.write_json(common.flow_dir(FLOW) / 'side.json', {'tasks': {'s1': {'id': 's1'}}})
