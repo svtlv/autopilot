@@ -240,6 +240,14 @@ class ProcCase(FlowRepo):
         time.sleep(n * 0.1)
         self.assertIsNone(self.procs[-1].poll(), self.output())
 
+    def waiting_record(self):
+        """The record of the conductor when it says `waiting`: a pass that changes a story writes
+        `running`, and only the next pass writes `waiting` again."""
+        def read():
+            record = self.record()
+            return record if record['state'] == 'waiting' else None
+        return self.wait_for(read, 'a record that waits')
+
     def restart(self):
         """The real watchdog pass starts the lost conductor again."""
         before = len(self.procs)
@@ -507,8 +515,9 @@ class StoryKill(StoryCase):
         # the run ends: A waits for its merge, and the record waits
         self.end(run_a)
         self.wait_for(lambda: self.story('1')['stage'] == 'ran', 'A ran')
+        self.wait_for(lambda: self.record()['state'] == 'waiting', 'a record that waits')
         self.passes()
-        self.assertEqual((self.record()['state'], self.record()['step']), ('waiting', 'stories'))
+        self.assertEqual(self.waiting_record()['step'], 'stories')
         self.assertEqual(len(self.procs), 3)
 
 
@@ -527,6 +536,8 @@ class EndKill(StoryCase):
         # a patch of `ciwait` does not reach a conductor process: its environment does
         patcher = mock.patch.dict(os.environ, {
             'AUTOPILOT_CI_POLL_S': str(self.POLL_S), 'AUTOPILOT_CI_NONE_S': '0',
+            # a lock of the killed conductor goes at once: its 60 s are all the time of a wait
+            'AUTOPILOT_LOCK_STALE': '1',
             'FAKE_CI_CALLS': str(self.calls_file), 'FAKE_CI_ANSWER': str(self.answer_file)})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -735,8 +746,8 @@ class StoryEndRule(StoryCase):
                       'A and C ran')
         # A and C wait for their merge, B for A: the record waits, the process stays alive
         self.passes()
-        rec = self.record()
-        self.assertEqual((rec['state'], rec['step']), ('waiting', 'stories'))
+        rec = self.waiting_record()
+        self.assertEqual(rec['step'], 'stories')
         self.assertNotIn('2', rec['stories'])
         self.assertEqual(flows.load_flow(self.flow)['steps']['2']['state'], 'queued')
         self.merged('1', '3')
@@ -747,8 +758,7 @@ class StoryEndRule(StoryCase):
         self.end(run_b)
         self.wait_for(lambda: self.story('2')['stage'] == 'ran', 'B ran')
         self.passes()
-        self.assertEqual(self.record()['state'], 'waiting')  # B waits for its merge
-        self.assertEqual(self.record()['pid'], pid)
+        self.assertEqual(self.waiting_record()['pid'], pid)  # B waits for its merge
         self.merged('2')
         proc = self.procs[-1]
         proc.wait(timeout=WAIT_S)

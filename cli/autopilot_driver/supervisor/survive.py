@@ -13,9 +13,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import common
+from .. import busshim, common, decidelaunch
 from ..common import log_decision
-from ..sessions import write_shims
+from ..sessions import shim_files, write_shims
 
 LOSS_CHECK_S = 1.0
 
@@ -136,10 +136,16 @@ class SurviveMixin:
         """The shims are outside the state folder: write them again only when they are gone."""
         if self.run_tmp is None:
             return
-        suffix = '.cmd' if common.WINDOWS else ''
         bindir = self.run_tmp / 'bin'
-        if not all((bindir / (name + suffix)).is_file() for name in ('fzf', 'autopilot-editor')):
-            write_shims(self.sdir, bindir)
+        box = self.bus and self.bus.box.path  # a run with no served outbox has no bus command
+        if decidelaunch.is_decide(self.meta):  # the bus shim only
+            try:  # before Python 3.14, `is_file` raises for a folder with no access
+                if box and not all((bindir / name).is_file() for name in busshim.file_names()):
+                    busshim.write(common.make_dirs(bindir), box)
+            except OSError as exc:  # the chat never stops a model
+                self.bus_fault(exc)
+        elif not all((bindir / name).is_file() for name in shim_files(box)):
+            write_shims(self.sdir, bindir, box)
 
     def give_up_state(self, exc):
         """The state folder cannot be written again: stop the runner cleanly."""

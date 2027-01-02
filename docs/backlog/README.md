@@ -14,8 +14,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
    The conductor merges a story only after the checks of its commit (Story 14). The manual command does not.
 7. [Keep a separate runner account on a manual `AP resume`](20261207-autopilot-resume-moves-separate-runner.md) (P2).
    With no account switch, the session can move to the account of the command.
-8. [Keep notification secrets of a run log out of the chat](20261207-autopilot-runner-log-notification-secrets.md) (P2).
-   A send error can contain a webhook URL. Keep this requirement separate from the repository classifier guard.
 9. [Count an answer in the session inbox as not final in the prompt check of a decision](20261210-autopilot-decision-check-inbox-answer.md) (P2).
    A correct answer of a decision model can settle `gave-up` before the supervisor reads its inbox.
 10. [Show the flow live in the orchestrator chat, for each host](20261210-autopilot-live-flow-view-in-chat.md) (P2).
@@ -67,6 +65,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   `change add` refuses it for good, and the owner must add it again after `flow resume`.
 - [Let `design merge` end a story that was merged on the host before a newer run](20261227-autopilot-design-merge-after-a-host-merge-and-a-newer-run.md) (P3).
   `design merge` asks for a publish, and the publish records nothing.
+- [Count the worktree of a side task follow-up for the overlap check](20270101-autopilot-side-follow-up-overlap.md) (P3).
+  A follow-up uses `--dir`, so its changes give no overlap message.
 - [Compare the whitespace of a cherry-picked commit in the merge proof](20261228-autopilot-patch-proof-ignores-whitespace.md) (P3).
   `git cherry` reads two commits that differ only in whitespace as equal, so the clean-up can remove such a side branch.
 - [Read the run branch of a SIMPLE flow that runs in the checkout as a target of side work](20261228-autopilot-side-target-misses-a-run-in-the-checkout.md) (P3).
@@ -85,18 +85,20 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   The clean-up saves no removal by hand, so the report still asks the owner to remove the branch.
 - [Remove an empty worktree folder that comes back after its removal](20261229-autopilot-folder-made-again-after-a-removal.md) (P3).
   The clean-up does not look again at finished work, so an empty folder that is made again stays.
-- [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
-  Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
-- [Keep no session `running` after its output reader ends](20261229-autopilot-output-reader-ends-on-a-state-write.md) (P2).
-  A state change during a save ends the reader thread or the whole session, so a story waits with no question or is blocked.
 - [Keep the create with no answer of a SIMPLE publish until the host shows it](20261230-autopilot-simple-publish-create-with-no-answer.md) (P2).
   Its journal ends with no request, and the host can open one later.
 - [Check the launch of the report model with a real Claude Code](20261231-autopilot-report-model-real-claude-check.md) (P2).
   Only a fake `claude` ran with the flags, and the help text permits built-in MCP servers and plugins.
 - [Run one real epic with a chat at a low reasoning effort](20261231-autopilot-relay-real-chat-check.md) (P2).
   Only a test acted as the chat. The owner does this check after the release of CLI 1.4.0.
-- [Keep the files of another flow in the checkout when a flow moves its own files](20261231-autopilot-parallel-flows-move-files.md) (P2).
-  `design start` of an epic also takes the plan of a SIMPLE flow that waits in the same checkout, and its run cannot start.
+- [Restore the state of a lost session also when the new supervisor starts slowly](20270101-autopilot-resume-loses-state-after-a-slow-start.md) (P2).
+  After 5 seconds, `AP resume` of a session with no flow marks the old session as ended, so its queued stop is lost.
+- [Take `--to=ADDRESS` as an address in `autopilot-bus say`](20270101-autopilot-bus-say-equals-form-of-to.md) (P3).
+  With the text on standard input, the command posts the option itself to the whole channel.
+- [Keep the files of another flow out of the live record of a SIMPLE story](20270101-autopilot-simple-story-lists-files-of-another-flow.md) (P3).
+  In a shared checkout, `who` can show these files, and the story can get a wrong overlap message.
+- [Check the team chat and its hook with the real Claude Code and Codex](20270101-autopilot-bus-real-cli-checks.md) (P2).
+  Only fake tools ran them, so a message can fail to show with a real CLI. The owner does these checks.
 
 ## Later (`worth: later`)
 
@@ -163,14 +165,16 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
 77. [Bring back a lost flow log before a command writes into it](20261230-autopilot-restore-line-hides-a-lost-flow-log.md) (P2).
     A new short log hides the long log of the mirror, so the driver can ignore a rule of the user.
-78. [Hold the state lock for each new key of the supervisor state](20261230-autopilot-supervisor-state-write-race.md) (P2).
-    One thread adds a key while another one writes `state.json`: the supervisor crashes and the session fails.
 79. [Send the report line to a chat that watches but is at its usage limit](20261230-autopilot-limited-chat-gets-no-report-line.md) (P3).
     Its `flow next` takes the line, and the chat cannot read it, so no wake line comes.
 80. [Show a running conductor to the update question](20261230-autopilot-doctor-sessions-miss-a-waiting-conductor.md) (P3).
     A conductor that waits for CI has no session, so the question can recommend an upgrade.
 81. [Keep a running flow alive through `brew upgrade`](20261230-autopilot-brew-upgrade-removes-the-folder-of-a-running-flow.md) (P2).
     Homebrew removes the old version folder, and the recommendation to continue does not stop the user.
+82. [Read the folder of `--config-dir` for the known secrets of a decision](20261231-autopilot-known-secrets-miss-config-dir.md) (P3).
+    `decidejob.known_secrets` reads the default global config only, so it can miss a secret of that folder.
+83. [Make the secret pattern fast for a text with a very long word](20261231-autopilot-secret-pattern-slow-on-a-long-word.md) (P3).
+    A word of 4,000 letters takes seconds in `ini.scrub` and in the filter of the message bus.
 
 ## Not worth doing now (`worth: no`)
 

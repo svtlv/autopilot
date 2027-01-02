@@ -23,7 +23,7 @@ a flow. It reads `decisions/<id>/job.md` and writes `decisions/<id>/out/result.j
   the runner config.
 - `read_plain` and `parse_result`: the strict reader of `result.json`. `read_plain` opens a regular
   file only and reads at most `RESULT_BYTES + 1` bytes. A wrong result raises `ResultError` with a
-  fixed reason class, never with text of the file.
+  fixed reason class, never with text of the file. `outbox` reads a request with `read_plain` too.
 - `prompt_for`: the short fixed prompt that the command carries. It names the job file only, so
   `AP list` and the process list show no event text.
 
@@ -41,11 +41,10 @@ import os
 import re
 import stat
 import sys
-import urllib.parse
 from pathlib import Path
 from typing import NamedTuple
 
-from . import common, conductrec, ini, notify, resources
+from . import busrules, common, conductrec, ini, notify, resources
 from .patterns import REVIEW_APPLY_Q
 
 
@@ -116,9 +115,6 @@ LOG_ENTRIES = 40         # the newest rules of the user that the job keeps
 LOG_ENTRY_CHARS = 300    # the characters of one rule
 RESULT_BYTES = 4096      # the size limit of result.json
 SUMMARY_CHARS = 200
-MIN_SECRET = 6           # a shorter known value is no secret to look for: it would match words
-# a webhook path part that is a plain word (`services`, `webhooks`): no secret to look for
-PATH_WORD = re.compile(r'[A-Za-z_-]{1,23}')
 QID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$')
 # a masked value of a secret line: it holds no secret
 MASKED = ('<set>', '[hidden]', '[redacted]')
@@ -342,6 +338,7 @@ command needs the flow. Answer a prompt with `--by agent`. Add a question in thi
 
 {commands}
 
+{chat_section()}
 ## The Result Contract
 
 Write exactly one JSON object to `{result_path}`:
@@ -354,6 +351,17 @@ Write exactly one JSON object to `{result_path}`:
 
 Use only the keys `outcome`, `summary` and, for `asked` only, `qid`. Write the file last.
 The driver checks each outcome against the real state. A wrong claim counts as `gave-up`.
+"""
+
+
+def chat_section():
+    """The section with the rules of the team chat: fixed text only."""
+    rules = '\n'.join(f'- {rule}' for rule in busrules.RULES)
+    return f"""{busrules.HEADING}
+
+The command `autopilot-bus` is not a driver command, so "The Commands" does not forbid it.
+
+{rules}
 """
 
 
@@ -414,34 +422,25 @@ def question_line(decision, flow, subject, event=None):
     return command_line(f'{words} --recommend <N> --reason "<one line>"')
 
 
-def path_words(data):
-    """The plain word parts of the webhook paths of data (`PATH_WORD`). `notify.secrets_of`
-    gives each path part: a word such as `services` is in ordinary text and no secret."""
-    words = set()
-    for url in notify.entries(data.get('notify_webhook_urls')):
-        try:
-            path = urllib.parse.urlsplit(url).path
-        except ValueError:
-            continue
-        words |= {part for part in path.strip('/').split('/') if PATH_WORD.fullmatch(part)}
-    return words
-
-
 def known_secrets(repo):
-    """The secret values of the global and repository runner configs: the values of the secret
-    keys, their parts and login forms (`notify.secrets_of`, with no plain path word), and each
-    `--api-key` argument."""
+    """`secrets_of` the global and repository runner configs."""
+    return secrets_of(ini.cli_config_paths(repo))
+
+
+def secrets_of(paths):
+    """The secret values of the runner config files paths: the values of the secret keys, their
+    parts and login forms (`notify.secret_values`, with no plain path word), and each `--api-key`
+    argument."""
     found = []
-    for path in ini.cli_config_paths(repo):
+    for path in paths:
         try:
             data = ini.runner_settings([path])
         except (OSError, ValueError):
             continue
-        words = path_words(data)
-        found += [value for value in notify.secrets_of(data) if value not in words]
+        found += notify.secret_values(data, notify.path_words(data))
         found += [ini.unquote(match.group(2))
                   for value in data.values() for match in ini.SECRET_ARG.finditer(value or '')]
-    return sorted({value for value in found if len(value) >= MIN_SECRET})
+    return sorted({value for value in found if len(value) >= notify.MIN_SECRET})
 
 
 def masked(value):
@@ -462,7 +461,7 @@ def secret_in(text, known=()):
         if match and ini.is_secret_key(match.group(1)) and not masked(match.group(2)):
             return 'secret-line'
     for secret in known:
-        if len(secret) >= MIN_SECRET and any(form in text for form in notify.forms(secret)):
+        if len(secret) >= notify.MIN_SECRET and any(form in text for form in notify.forms(secret)):
             return 'secret-value'
     return None
 
@@ -478,18 +477,19 @@ def _no_constant(name):
     raise ResultError('not-json')
 
 
-def read_plain(path):
-    """The bytes of a regular file, at most RESULT_BYTES + 1 of them: the model writes it, so a
-    link, a FIFO or a folder raises OSError and a large file reads no further than the limit."""
-    if not stat.S_ISREG(os.lstat(path).st_mode):
+def read_plain(path, limit=RESULT_BYTES, dir_fd=None):
+    """The bytes of a regular file, at most limit + 1 of them: a model writes it, so a link, a FIFO or
+    a folder raises OSError and a large file reads no further than the limit. dir_fd: the descriptor
+    of the folder that path is relative to."""
+    if not stat.S_ISREG(os.lstat(path, dir_fd=dir_fd).st_mode):
         raise OSError('not a regular file')
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) \
         | getattr(os, 'O_BINARY', 0)
-    fd = os.open(path, flags)
+    fd = os.open(path, flags, dir_fd=dir_fd)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError('not a regular file')
-        chunks, left = [], RESULT_BYTES + 1
+        chunks, left = [], limit + 1
         while left > 0:
             chunk = os.read(fd, left)
             if not chunk:

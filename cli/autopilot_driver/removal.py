@@ -40,7 +40,6 @@ Layer: it imports `common`, `creation`, `mergeproof`, `placeuse`, `backlog`, `fl
 `layout`, `remotes`, `routerlog`, `steps` and `worktree`. `cleanup` imports it.
 """
 import os
-import stat
 import subprocess
 from pathlib import Path
 
@@ -49,6 +48,7 @@ from .backlog import same_path
 from .creation import GONE, MADE, REMOVED, REUSED
 from .flows import require_flow
 from .gitlock import places_lock
+from .gitpath import real_folder
 from .ini import router_log_path
 from .layout import inside
 from .placeuse import SESSION, UNREAD, USED  # noqa: F401  (the reason codes are all here)
@@ -156,13 +156,6 @@ def log_once(flow, kind, branch, text, reason):
 
 
 # the removal ---------------------------------------------------------------------------------
-
-def real_folder(path):
-    """True for a folder that is no link and no junction."""
-    found = os.lstat(path)
-    reparse = getattr(found, 'st_file_attributes', 0) & 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
-    return stat.S_ISDIR(found.st_mode) and not reparse
-
 
 def holds_no_file(folder):
     """True when the folder holds folders only, at any depth. A link counts as a file."""

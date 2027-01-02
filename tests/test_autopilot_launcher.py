@@ -36,6 +36,7 @@ WINDOWS_ONLY = unittest.skipUnless(common.WINDOWS, 'the .cmd launcher runs on Wi
 # Each use of SCRIPT in `cli/`, by module and function, with its reason. A new use needs a new row.
 # Each use starts a process with the Python of this process, or only holds the path.
 SCRIPT_USES = {
+    ('busshim', 'write'): 'the shim of the team chat, also of a side task, starts the entry file',
     ('cleanwatch', 'clean_child'): 'the child `AP flow cleanup` of the watchdog for a later merge',
     ('common', '<module>'): 'feeds LAUNCHER; it starts no process',
     ('conductentry', 'cmd_flow_conduct'): 'the conductor starts its own child conductor',
@@ -52,7 +53,7 @@ SCRIPT_USES = {
     ('qnudge', 'launch'): 'the detached nudge of a question',
     ('qnudge', 'launch_timer'): 'the detached nudge of a timer',
     ('reportline', 'end_stop'): 'the child `AP flow status` of the watchdog that ends a stop with no chat',
-    ('sessions', 'write_shims'): 'the fzf and editor shims run the entry file with this Python',
+    ('sessions', 'write_shims'): 'the shims of a run start the entry file with this Python',
     ('sessionlaunch', 'start_job'): 'the detached supervisor of a session',
     ('watchdog', 'child'): 'one child command of the watchdog',
     ('watchdogjob', 'own_job'): 'the job record names the Python and the entry file',

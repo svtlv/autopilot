@@ -48,6 +48,13 @@ INTEGRATION = (
     'test_autopilot',  # the fake runner under a real supervisor, real driver processes
     'test_autopilot_account',  # real driver processes with the fake runner
     'test_autopilot_backlog',  # real driver processes, a bare remote and real publish commits
+    # two real supervisors, each with a fake runner that calls the real command `autopilot-bus`
+    'test_autopilot_bus_agents',
+    # a real shell and a real Python for each call of the chat hook
+    'test_autopilot_bus_hook',
+    # two SIMPLE flows from start to end, three times: real conductors and supervisors, Git, a fake
+    # runner and a fake gh
+    'test_autopilot_bus_scenario',
     # a real Git repository, a bare remote and worktrees for each test, and one real `flow cleanup`
     'test_autopilot_cleanwatch',
     # real Git repositories and a bare remote, real supervisors, decision sessions and commands
@@ -77,6 +84,7 @@ INTEGRATION = (
     'test_autopilot_kill',  # kills supervisors and runners at work, then recovers them
     'test_autopilot_launch',  # starts real supervisors and waits for them
     'test_autopilot_rebuild_flow',  # real Git repositories, a bare remote and real supervisors
+    'test_autopilot_busside',  # real Git repositories and worktrees, and one real shim
     'test_autopilot_side_clean',  # real Git repositories and worktrees for each test
     'test_autopilot_side_scenario',  # four work places: real Git repositories and worktrees
     # a real Git repository, a bare remote and worktrees for each test, and clones of the remote
@@ -175,6 +183,9 @@ ALONE = (
     # a pass of the report line waits 2 s for a lock that the test holds: on a busy machine the hold
     # is longer, and the pass gives up
     'test_autopilot_reportline.Together',
+    # the test of the time limit gives the model 2 s and then waits for its end: on a busy machine
+    # the model does not report its start in time
+    'test_autopilot_decision_kill.Runs',
 )
 
 

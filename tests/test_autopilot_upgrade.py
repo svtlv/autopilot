@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import common, guard, recover, watchdog  # noqa: E402
+from autopilot_driver import busfacts, common, guard, recover, watchdog  # noqa: E402
 import legacy_state  # noqa: E402
 import test_autopilot_simple_scenario as scenario  # noqa: E402  (no test of it runs twice)
 from test_autopilot import fake_ssh  # noqa: E402
@@ -80,6 +80,7 @@ NEW_KEYS = {
     FLOW + 'conductor.json': {
         '.commits': 'the CI record of each commit (driver.md)',
         '.taken': 'the recommended answers that a timer took (`conductrec`)',
+        '.trail': 'each stage of each story in order (`conductrec`)',
         '.given_up': 'the part that nobody can go on with (`conductgiveup`)',
         '.halt_point': 'where the flow was before a stop or a pause, for `flow resume`',
         '.epic.dirty .epic.dirty.files .epic.dirty.files[] .epic.dirty.stage':
@@ -116,6 +117,7 @@ NEW_KEYS = {
     SESSION + 'state.json': {
         '.last_error': 'a lost session ends as `resumed as <session>`',
         '.sent_answer': 'the answer of a question of the queue',
+        '.hook_marks': 'the hosts whose chat hook ran in this session, for `doctor` (driver.md)',
         '.plan_file .tasks.done .tasks.total .tasks.current_task': 'the session wrote its plan',
         **{' '.join(f'.events[].{key}' for key in keys.split()): why
            for keys, why in EVENTS.items()}},
@@ -178,9 +180,11 @@ def listed(table):
 
 
 def files_of(folder):
-    """{path: bytes} of each file below the folder."""
-    return {path.relative_to(folder).as_posix(): path.read_bytes()
-            for path in sorted(Path(folder).rglob('*')) if path.is_file()}
+    """{path: bytes} of each file below the folder, with no file of the message bus: 2.2.1 has none
+    and reads none, and each command posts the facts that the bus does not have (`busfacts.after`)."""
+    found = {path.relative_to(folder).as_posix(): path for path in sorted(Path(folder).rglob('*'))}
+    return {name: path.read_bytes() for name, path in found.items() if path.is_file()
+            and not name.startswith('bus/') and path.name != busfacts.MARKS}
 
 
 class UpgradeCase(scenario.ScenarioCase):

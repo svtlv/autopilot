@@ -357,6 +357,13 @@ class JsonLines(TempDir):
         common.append_jsonl(self.log, {'a': 2})
         self.assertEqual(self.log.read_bytes(), b'{"a": 1}\n{"a": 2}\n')
 
+    def test_append_with_no_cut_ends_the_torn_line_and_keeps_it(self):
+        for torn in (b'{"a": 1}\n{"a": 2, "cut', b'{"a": 1, "c', b'{"a": 1}\n{"a": 2}'):
+            with self.subTest(torn=torn):
+                self.log.write_bytes(torn)
+                common.append_jsonl(self.log, {'a': 3}, cut=False)
+                self.assertEqual(self.log.read_bytes(), torn + b'\n{"a": 3}\n')
+
     def test_append_makes_the_folder_and_leaves_no_lock(self):
         log = self.dir / 'new' / 'events.jsonl'
         common.append_jsonl(log, {'k': 'é'})
@@ -684,6 +691,7 @@ class InboxMessages(TempDir):
 
 # the raw writes that stay: not state files, or files that Git tracks in a worktree
 ALLOWED_RAW_WRITES = {
+    ('busgit.py', '_diff'): 'a temporary copy of the Git index',
     ('backlog.py', 'add_item'): 'a backlog item file in a worktree (Git tracks it)',
     ('control.py', 'cmd_shim'): "the runner's own editor file, not a state file",
     ('docsconfig.py', 'set_docs'): 'a config file of the repository',
@@ -691,6 +699,8 @@ ALLOWED_RAW_WRITES = {
     ('ini.py', 'write_config'): 'a config file',
     ('jobs.py', 'spawn'): 'supervisor.log: the output stream of the child',
     ('layout.py', 'create_layout'): 'the docs folders of the repository',
+    ('outbox.py', '__init__'): 'the outbox in the temporary folder of a run: an agent can change it, so '
+                               'each folder is made with no link follow',
     ('place.py', 'copy_into_worktree'): 'the moved files in a new worktree (Git tracks them)',
     ('proberesume.py', 'copy_router_config'): 'a temporary folder of the probe',
     ('qnudge.py', 'launch'): 'the output stream of the nudge process',

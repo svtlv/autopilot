@@ -52,15 +52,15 @@ Rules:
 
 Layer: it imports `changeresume`, `changerun`, `changes`, `common`, `conductanswer`,
 `conductprompt`, `conductrec`, `conductstop`, `conductstory`, `decide`, `decidebudget`, `epicexplain`,
-`flowdone`, `flows`, `place`, `publishretry`, `qexplain`, `questions`, `retry`, `simpleexplain`,
-`simplestory`, `timing` and `worktree`. Only `conductsimple` imports it.
+`flowdone`, `flows`, `otherflows`, `place`, `publishretry`, `qexplain`, `questions`, `retry`,
+`simpleexplain`, `simplestory`, `timing` and `worktree`. Only `conductsimple` imports it.
 """
 from pathlib import Path
 
 from . import (
     changeresume, changerun, changes, common, conductanswer, conductprompt, conductrec,
-    conductstop, conductstory, decide, decidebudget, epicexplain, flowdone, flows, publishretry,
-    qcontext, qexplain, questions, retry, simpleexplain, timing)
+    conductstop, conductstory, decide, decidebudget, epicexplain, flowdone, flows, otherflows,
+    publishretry, qcontext, qexplain, questions, retry, simpleexplain, timing)
 from .place import implementation_place
 from .simplestory import SIMPLE_ID, step_of
 from .worktree import flow_baseline
@@ -113,8 +113,9 @@ def asked_before(flow, text, details=None):
 
 def find_place(flow, story, info):
     """Where the run can work now (`AP place`)."""
-    return implementation_place(info['repo'], plan=Path(info['repo']) / story['plan_file'],
-                                baseline=flow_baseline(flow),
+    repo, rel = info['repo'], story['plan_file']
+    return implementation_place(repo, plan=Path(repo) / rel, baseline=flow_baseline(flow),
+                                leave=otherflows.left(flow, repo, rel),
                                 force_worktree='--worktree' in (info.get('cli_args') or ()))
 
 

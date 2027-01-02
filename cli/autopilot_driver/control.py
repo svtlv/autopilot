@@ -1,4 +1,4 @@
-"""Stop and resume sessions; the fzf and editor shims (_shim)."""
+"""Stop and resume sessions; the shims (_shim): fzf, the editor and each `autopilot-bus`."""
 import contextlib
 import json
 import os
@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import (
-    account, capabilities, chataccount, common, decidelaunch, decidelegacy, decidestore,
+    account, busside, capabilities, chataccount, common, decidelaunch, decidelegacy, decidestore,
     decidetries, guard, jobs, journal, loginwait, procinfo, questions, sessioncarry, sessionlaunch,
     sessions, uncommitted)
 from .common import (
@@ -579,13 +579,12 @@ def resume_extra(meta):
 
 
 def cmd_shim(args):
+    if args.name in busside.NAMES:  # sdir is the outbox of a run, or the folder of a side task
+        sys.exit(busside.main(args.name, args.sdir, args.rest))
     sdir = Path(args.sdir)  # the shim holds it: the runner environment does not
     if args.name == 'fzf':
-        prompt = ''
         rest = list(args.rest)
-        if '--prompt' in rest:
-            i = rest.index('--prompt')
-            prompt = rest[i + 1] if i + 1 < len(rest) else ''
+        prompt = next((value for name, value in zip(rest, rest[1:]) if name == '--prompt'), '')
         options = sys.stdin.read()
         common.write_text_atomic(sdir / 'fzf-options.txt', options)
         common.write_text_atomic(sdir / 'fzf-question.txt', prompt)

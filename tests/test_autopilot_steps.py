@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 import unittest.mock
 
@@ -44,6 +45,7 @@ SMALL = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler catalog
 # eight stories without dependencies: all may start at once
 FLAT = re.sub(r'\*\*Depends on:\*\* .*', '**Depends on:** none', COMPLETE)
 EPIC = 'epic/digest'
+NO_CHAT = SimpleNamespace(add_chat=lambda env: None)  # a supervisor with no team chat
 PLAN = '''# Plan: Crawler catalog
 
 ## Overview
@@ -1169,7 +1171,7 @@ class PublishRules(PublishRulesBase):
     def test_a_publish_of_a_fix_model_opens_no_new_request_and_keeps_the_closed_one(self):
         step, name, url = self.published()
         self.change(state='closed')
-        marked = decision.DecisionMixin.decide_env(None)[hostenv.DECISION_ENV]
+        marked = decision.DecisionMixin.decide_env(NO_CHAT)[hostenv.DECISION_ENV]
         out = self.publish(name, step['worktree'],
                            env={**self.env, hostenv.DECISION_ENV: marked})
         self.assertEqual((out['pr'], out['request_state'], self.creates()), (None, 'closed', 1))
@@ -1181,7 +1183,7 @@ class PublishRules(PublishRulesBase):
         step, name, url = self.published()
         published, wt = step['published_sha'], step['worktree']
         fix = self.work(wt, {'fix.txt': 'f\n'}, 'a fix')
-        marked = {**self.env, hostenv.DECISION_ENV: decision.DecisionMixin.decide_env(None)[
+        marked = {**self.env, hostenv.DECISION_ENV: decision.DecisionMixin.decide_env(NO_CHAT)[
             hostenv.DECISION_ENV]}
         for head, request_state, check in (
                 (published, 'merged', (False, 'closed')),  # the owner merged it before the fix

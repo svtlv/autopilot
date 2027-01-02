@@ -37,6 +37,10 @@ The home: `temp_home` gives the test process and its children a temporary home f
 home (with `HOME` and `USERPROFILE`, six variables). The fence imports it, so each fenced test module
 has them, also when it runs alone.
 
+The agent fence: an agent of a runner can run the tests, with the mark `AUTOPILOT_AGENT` and the outbox
+of its run in `AUTOPILOT_BUS_DIR`. Both go away, so no test posts to the real team chat, and the tests
+give the same result for an agent and for a person.
+
 The Orca fence: each `ORCA_*` variable and the `orca` command of the `PATH` go away. So no test
 records the Orca chat or tab of the person who runs the tests, and none sends a line to it. And the
 tests show that autopilot needs no Orca. A test of the Orca targets sets its own values and a fake
@@ -95,7 +99,9 @@ def path_without(name, path):
 
 for variable in [name for name in os.environ if name.startswith('ORCA_')]:
     del os.environ[variable]
-os.environ.pop('AUTOPILOT_DECISION', None)  # a fix model can run the tests
+# a fix model or an agent of a runner can run the tests
+for variable in ('AUTOPILOT_DECISION', 'AUTOPILOT_AGENT', 'AUTOPILOT_BUS_DIR'):
+    os.environ.pop(variable, None)
 os.environ['PATH'] = path_without('orca', os.environ.get('PATH', ''))
 
 

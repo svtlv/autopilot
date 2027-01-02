@@ -152,6 +152,16 @@ class RestoredLimit(RestoreCase):
 
 class RestoredPrompt(RestoreCase):
 
+    @both_ways
+    def test_the_plan_under_review_stays_the_same_one(self, start):
+        plan = self.dir / 'docs/plans/old.md'  # it is older than the new session
+        common.write_text_atomic(plan, '# Plan')
+        os.utime(plan, (1, 1))
+        sup = start(self.lost(review_file='docs/plans/old.md'), kind='plan', created=CLOCK)
+        self.assertEqual(sup.review_plan_file(), 'docs/plans/old.md')
+        plan.unlink()
+        self.assertIsNone(sup.review_plan_file())
+
     def lost_at(self, prompt, start=None, **meta):
         waiting = {**prompt, 'id': 3, 'asked_at': 1.0, 'deadline': None, 'policy_key': 'runtime'}
         sup = (start or self.resumed)(self.lost(status='waiting', waiting=waiting), **meta)

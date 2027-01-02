@@ -11,9 +11,11 @@ The brief and the result are text of the user. They stay in files of the task fo
                 └──► `stopped` ◄── `flow stop` marks a `starting` or `running` task
 
     id        `s<N>`, counted under the lock of the record
-    work      the work place: kind `none`, `worktree` (path, repo, base, base_sha, branch, target)
-              or `dir`. `target` is the branch of the base at the start: the clean-up looks for the
-              merged work there. With no target (a commit, a tag or a detached `HEAD`), it stays
+    work      the work place: kind `none`, `worktree` (path, repo, base, base_sha, branch, target,
+              channel) or `dir`. `target` is the branch of the base at the start: the clean-up looks
+              for the merged work there. With no target (a commit, a tag or a detached `HEAD`), it
+              stays. `channel` is the common Git folder of `repo`: the team chat needs it after the
+              repository is gone
     route     `{host, model, effort, source}`: fixed words only, never the text of agrouter. `start`
               routes the brief (type `side`) after the task is `running`; a kill during the call
               leaves a `running` task with the host only (the host default)
@@ -21,20 +23,28 @@ The brief and the result are text of the user. They stay in files of the task fo
               empty and has not changed for QUIET_S seconds ends the task (`refresh`)
     secret    the result holds a secret or the name of a secret key (`show` prints no text then)
 
+The subagent of a task is on the team chat too. After the route, `start` writes the command
+`autopilot-bus` of the task into `side/<id>/bin/` and adds the chat rules to `brief.md`, so the
+route sees the brief of the user only. The shim holds the task folder only (`busside`).
+
+`ran` is the time at which the task reached `running`. The team chat needs it: a task that ended
+before its start fact went out still gets its two facts (`busfacts`).
+
 The record is written before the work place is made (`starting`). A kill in between leaves a task
 with the worktree that `flow stop`, `done` and `clean` find again. The driver never deletes
 `side.json` or a folder `side/<id>/`: a task that cannot start is taken out of the record only.
 `done` keeps a worktree; `cleanup.remove_side` removes it.
 
-Layer: it imports `common`, `flows`, `gitlock`, `routing`, `sideplace`, `worktree`, `decidejob` and
-`ini`. `placeuse`, `cleanup`, `flowcmd` and `sidecli` import it, so it never imports them.
+Layer: it imports `busrules`, `busshim`, `common`, `decidejob`, `flows`, `gitlock`, `ini`,
+`routing`, `sideplace` and `worktree`. `busfacts`, `busside`, `busview`, `placeuse`, `cleanup`,
+`flowcmd` and `sidecli` import it, so it never imports them.
 """
 import contextlib
 import json
 import os
 import re
 
-from . import common, decidejob, ini, routing, sideplace
+from . import busrules, busshim, common, decidejob, ini, routing, sideplace
 from .backlog import same_path
 from .flows import PENDING, QUIET_STATES, STOP_STATES, FlowError, require_flow
 from .gitlock import places_lock
@@ -44,6 +54,7 @@ RECORD = 'side.json'
 LOCK = 'side.lock'  # held while an id is counted or the record changes
 FOLDER = 'side'  # the folder of the tasks: side/<id>/
 BRIEF, RESULT = 'brief.md', 'result.txt'
+BIN = 'bin'  # the command of the team chat of a task: side/<id>/bin/
 STATES = ('starting', 'running', 'ended', 'done', 'stopped')
 OPEN = ('starting', 'running')
 HOSTS = ('claude', 'codex')
@@ -58,6 +69,7 @@ STALE_S = 6900
 QUIET_S = 5  # a result file that changed more recently is still being written
 WORK_KEYS = ('kind', 'path', 'repo', 'base', 'base_sha', 'branch')
 TARGET = 'target'  # of `work`, for the clean-up only: no output shows it
+CHANNEL = 'channel'  # of `work`, for the team chat only: no output shows it
 OUT_KEYS = ('id', 'state', 'work', 'route', 'started', 'ended', 'done', 'result_size', 'secret',
             'checkout_changed', 'cleaned', 'worktree_removed')
 CHECKOUT_NOTE = ('the task has no work place: its brief must tell the subagent to change no file '
@@ -128,9 +140,15 @@ def update_task(flow, sid, **fields):
 
 def _new_task(sid, host, work, checkout):
     return {'id': sid, 'state': 'starting', 'work': work, 'route': {'host': host},
-            'started': common.now(), 'ended': None, 'done': None, 'result_size': None,
+            'started': common.now(), 'ran': None, 'ended': None, 'done': None, 'result_size': None,
             'secret': None, 'checkout_state': checkout, 'checkout_changed': None, 'cleaned': None,
             'worktree_removed': False}
+
+
+def may_roll_back(task):
+    """True for a task that a failed start can still take out of the record: it did not reach
+    `running`. The next task then gets its id."""
+    return not task.get('ran') and task.get('state') in ('starting', 'stopped')
 
 
 def public(flow, task, now=None):
@@ -185,7 +203,7 @@ def check_options(host, worktree, repo, base, dir_):
 
 def plan_place(flow, info, worktree, repo, base, dir_):
     """The checked work place of a new task, with nothing made: the `work` fields."""
-    work = dict.fromkeys((*WORK_KEYS, TARGET))
+    work = dict.fromkeys((*WORK_KEYS, TARGET, CHANNEL))
     work['kind'] = 'none'
     if dir_:
         work.update(kind='dir', path=str(sideplace.check_dir(flow, dir_)))
@@ -194,7 +212,8 @@ def plan_place(flow, info, worktree, repo, base, dir_):
         own = same_path(top, info['repo'])
         ref, sha = sideplace.resolve_base(top, base, info.get('base_branch') if own else None)
         work.update(kind='worktree', repo=top, base=ref, base_sha=sha,
-                    target=sideplace.target_of(top, ref))
+                    target=sideplace.target_of(top, ref),
+                    channel=str(common.git_common_dir(top) or ''))
     return work
 
 
@@ -250,7 +269,7 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
             if require_flow(flow).get('state') in STOP_STATES:
                 task.update(state='stopped', ended=common.now())
             else:
-                task['state'] = 'running'
+                task.update(state='running', ran=common.now())
     if task['state'] != 'running':  # `flow stop` came while the work place was made
         raise FlowError(f'flow {flow} stopped while side task {sid} started: the task is '
                         f"{task['state']}; start no subagent for it")
@@ -258,6 +277,7 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
     if task is None:  # `flow stop` or `done` came while agrouter was called
         raise FlowError(f'side task {sid} was closed while its model was routed; '
                         'start no subagent for it')
+    _give_chat(task_dir(flow, sid), text)
     out = {'flow': flow, **public(flow, task), 'brief_file': str(task_dir(flow, sid) / BRIEF)}
     if work['kind'] == 'none':
         out['checkout'] = CHECKOUT_NOTE
@@ -283,16 +303,32 @@ def _route_task(flow, sid, host, repo):
     return stored
 
 
+def _give_chat(folder, brief):
+    """Write the command of the team chat into `bin` of the task folder, then add its rules to the
+    brief. A failure stops no task: its subagent then gets no rules."""
+    with contextlib.suppress(OSError):
+        bindir = common.make_dirs(folder / BIN)
+        busshim.write(bindir, folder, busshim.SIDE)
+        rules = busrules.side_section(str(bindir / busshim.NAME), common.WINDOWS)
+        common.atomic_write(folder / BRIEF, f'{brief}\n{rules}')
+
+
 def _roll_back(flow, sid):
     """Take a task whose work place failed out of the record, and remove the files that this call
-    made. The task has no worktree then: `make_worktree` failed."""
+    made. The task has no worktree then: `make_worktree` failed. A task that `done` closed in the
+    meantime stays (`may_roll_back`): the team chat can have its id already.
+
+    The files go under `side.lock`: the next task gets this id, and with no lock this call could
+    remove its brief."""
     with edit(flow) as tasks:
-        tasks.pop(sid, None)
-    folder = task_dir(flow, sid)
-    with contextlib.suppress(OSError):
-        (folder / BRIEF).unlink()
-    with contextlib.suppress(OSError):
-        folder.rmdir()
+        if not may_roll_back(tasks.get(sid, {})):
+            return
+        tasks.pop(sid)
+        folder = task_dir(flow, sid)
+        with contextlib.suppress(OSError):
+            (folder / BRIEF).unlink()
+        with contextlib.suppress(OSError):
+            folder.rmdir()
 
 
 # the result ----------------------------------------------------------------------------------
@@ -429,7 +465,9 @@ def done(flow, sid, result_file=None):
     From `ended` or `stopped`. A `running` task needs `result_file`: the final message of a
     subagent that could not write the result file (the file must be absent or empty). `done` of a
     `done` task answers `already`. It compares the status of the flow checkout with the one of
-    `start` and sets `checkout_changed`; the output then holds one fixed warning line.
+    `start` and sets `checkout_changed`; the output then holds one fixed warning line. It writes
+    the result and closes the task under `side.lock`, and only while the task that it read is still
+    in the record.
     """
     info = require_flow(flow)
     refresh(flow)
@@ -448,14 +486,19 @@ def done(flow, sid, result_file=None):
     elif task['state'] not in ('ended', 'stopped'):
         raise FlowError(f"{waiting_reason(flow, task)}; with no result file, give --result-file "
                         'with the final message of the subagent')
-    if text is not None:
-        common.atomic_write(result_path(flow, sid), text)
     changed = bool(task.get('checkout_state')) and checkout_state(info) != task['checkout_state']
+    read = task.get('started')
     with edit(flow) as tasks:
-        task = tasks[sid]
+        # a start that failed since the read took its task out (`_roll_back`): the next one has
+        # the id, or no task has it
+        task = tasks.get(sid)
+        if task is None or task.get('started') != read:
+            raise FlowError(f'side task {sid} is no longer the task that this call read: its start '
+                            'failed. Nothing is stored; side list shows the tasks')
         if task['state'] == 'done':  # a second `done` at the same moment came first
             return {'flow': flow, 'already': True, **public(flow, task)}
         if text is not None:
+            common.atomic_write(result_path(flow, sid), text)
             task.update(ended=common.now(), result_size=len(text.encode('utf-8')), secret=False)
         task.update(state='done', done=common.now(), checkout_changed=changed)
     out = {'flow': flow, 'already': False, **public(flow, task)}

@@ -7,15 +7,15 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Part | What it is | Version | Release |
 |---|---|---|---|
-| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.4.0 | Tag `v1.4.0`. Install it with Homebrew or an install script. |
-| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.27.0 | No tag. A merged version bump is a release. |
+| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.5.0 | Tag `v1.5.0`. Install it with Homebrew or an install script. |
+| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.31.0 | No tag. A merged version bump is a release. |
 
 ```
  your task
      │
-     ├─ chat path ──► plugin 2.27.0 (skills) ──calls─┐
+     ├─ chat path ──► plugin 2.31.0 (skills) ──calls─┐
      │                                               ▼
-     └─ terminal path ───────────────────────► CLI 1.4.0 (autopilot)
+     └─ terminal path ───────────────────────► CLI 1.5.0 (autopilot)
                                                      │  the conductor runs each step
                                                      ▼
                                     plan runner (Ralphex) + models ──► pull request
@@ -27,7 +27,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.27.0 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.31.0 |
 
 ### [autopilot](./plugin/)
 
@@ -46,11 +46,11 @@ Install the CLI first. Then install the plugin, if you want to use a chat.
 ```
  1. CLI ──► Homebrew or install script
  2. Dependencies ──► Ralphex, and Agrouter or fixed models
- 3. Plugin (chat path only) ──► one marketplace, in Claude Code or Codex
+ 3. Plugin (for the chat path) ──► one marketplace, in Claude Code or Codex
  4. Setup of the repository ──► autopilot setup (a chat can do it at the first task)
 ```
 
-**Note:** steps 1, 2 and 4 are for the terminal path too. Step 3 is only for a chat. In a chat you can skip step 4: the first task starts the setup when it is necessary ([Use It](#use-it)).
+**Note:** steps 1, 2 and 4 are for the terminal path too. Step 3 is for a chat. On the terminal path, the plugin adds one thing only: an agent sees a team chat message during a task ([See What All Flows Do](#see-what-all-flows-do)). In a chat you can skip step 4: the first task starts the setup when it is necessary ([Use It](#use-it)).
 
 ### Install the CLI
 
@@ -74,7 +74,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex
 ```
 
-The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.4.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.4.0`.
+The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.5.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.5.0`.
 
 ### Install the Plugin
 
@@ -84,6 +84,8 @@ The plugin comes from one of two marketplaces. Add only one of them. Both market
 |---|---|---|
 | `svtlv-cc-stuff` | `claude plugin marketplace add svtlv/cc-stuff` and `claude plugin install autopilot@svtlv-cc-stuff` | `codex plugin marketplace add svtlv/cc-stuff` and `codex plugin add autopilot@svtlv-cc-stuff` |
 | `svtlv-autopilot` (this repository) | `claude plugin marketplace add svtlv/autopilot` and `claude plugin install autopilot@svtlv-autopilot` | `codex plugin marketplace add svtlv/autopilot` and `codex plugin add autopilot@svtlv-autopilot` |
+
+In Codex, then start `codex`, run `/hooks` and trust the autopilot hooks. Without this step, Codex runs no autopilot hook. Do it again after each plugin update.
 
 The plugin calls the installed `autopilot` command. The finder `plugin/scripts/find_cli.py` finds it and checks its version against `plugin/scripts/cli-versions.json` (now `>=1.1.0,<2.0.0`). With no CLI or a wrong version, a skill shows the install or upgrade message, and a hook stays silent. The plugin also has a `session-start` hook, so a new chat hears about unwatched work. More is in [Install](./plugin/README.md#install).
 
@@ -117,6 +119,35 @@ You can run a flow from a terminal or from a chat. Both use the same CLI and the
 
 You can also run the setup separately, with `/autopilot:autopilot-setup` or `$autopilot-setup`. Do this to prepare a repository before the first task, or to change the models, the executor or the notifications. See [Setup](./plugin/README.md#setup).
 
+## See What All Flows Do
+
+All flows of your computer, in all repositories, have one message log: the message bus. The driver posts there when a story starts, goes to another stage or ends. The end of a story names its branch, request, commit and changed files. The command `autopilot bus` needs CLI 1.5.0 or newer.
+
+| Command | What it does |
+|---|---|
+| `autopilot bus` | Prints the last 30 messages. Add `--follow` to see each new message, until `Ctrl+C`. |
+| `autopilot bus --search <text>` | Finds a text, a branch, a request, a commit or a file name. So you see which story changed a file. |
+| `autopilot bus who` | Prints each live story with its stage, branch and changed files. |
+| `autopilot bus --kind overlap` | Prints the messages about two stories that change the same file. |
+| `autopilot bus say "<text>"` | Posts your message to the channel of this repository. Add `--to <flow>/<story>` for one address. It works only when you type it in a terminal. |
+
+The log is also the team chat of the agents. An agent that designs, plans, implements or reviews can see the live stories, read and search the messages, and write to the other agents. The decision models and the side tasks use the same chat, and `who` also shows each live side task. Each agent posts with the address of its story or side task, and no agent can post as you: `autopilot bus say` refuses in a run and in each command with no terminal, also in the chat.
+
+```
+agent of a story ─► autopilot-bus say ─► the driver adds the author and checks the text ─┐
+the driver ─► start, each stage, end ────────────────────────────────────────────────────┼─► the log ─► you and the other agents
+you, in a terminal ─► autopilot bus say ─────────────────────────────────────────────────┘
+```
+**Note:** three writers use one log. An agent never waits for a reply, and a run goes on when the chat does not work.
+
+With CLI 1.5.0 and the plugin 2.31.0 or newer, an agent of a run sees a new direct, overlap or owner message after its next tool call, one time. This needs the plugin in the tool that runs the agent (Claude Code or Codex), also for a flow from a terminal. Without the plugin, the agent sees the message when it runs `autopilot-bus read`. `autopilot doctor --json` shows in `bus_hook` if the hook ran.
+
+When two live stories of one repository change the same file, the driver posts one message to each of them. A side task with a worktree counts as a story here. So you see the overlap before the merge. No story waits or stops because of it.
+
+You can start two flows in one checkout. With CLI 1.5.0 or newer, when a flow moves its files into a new worktree, it leaves the plan, the epic and the backlog items of the other open flow in the checkout. A file that no flow recorded goes with the flow that moves first ([the rules](./plugin/skills/autopilot/references/driver.md#the-files-of-another-flow)).
+
+A message is information, never an order: the driver does nothing because of it. Write `--` before a message that starts with `-`. The log stays on your computer, and the driver refuses a message in which it finds a secret. When the bus has a problem, each flow goes on without it, and `autopilot doctor --json` shows the problem. When a sandbox blocks the state folder in your home, each repository has its own log: to use one log, set `[bus] dir` in your own config to a folder that the sandbox can write. More is in the [release notes of 1.5.0](./docs/releases/v1.5.0.md#the-message-bus).
+
 ## Update
 
 Update each part with its own command. The CLI and the plugin have separate versions.
@@ -132,7 +163,7 @@ The setup gate offers these updates: before new work, a chat asks one timed ques
 | Plugin from `svtlv-autopilot`, Claude Code | `claude plugin marketplace update svtlv-autopilot` and then `claude plugin update autopilot@svtlv-autopilot` |
 | Plugin from `svtlv-autopilot`, Codex | `codex plugin marketplace upgrade svtlv-autopilot` and then `codex plugin add autopilot@svtlv-autopilot` again |
 
-Codex has no `plugin update` command. For `svtlv-cc-stuff`, `codex plugin marketplace upgrade` sees no change in the marketplace repository, so run `codex plugin add` again to get the new plugin version.
+Codex has no `plugin update` command. For `svtlv-cc-stuff`, `codex plugin marketplace upgrade` sees no change in the marketplace repository, so run `codex plugin add` again to get the new plugin version. After each plugin update, start `codex`, run `/hooks` and trust the autopilot hooks again.
 
 A new plugin version can need a newer CLI. Then a skill shows the upgrade message: upgrade the CLI first. The Linux and macOS install script keeps the old version folder, so a running flow goes on. `brew upgrade` removes it, and the Windows script replaces its files: end or pause each flow before these two upgrades. Do not run the install script again for the same version while a flow runs.
 

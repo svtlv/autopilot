@@ -75,6 +75,12 @@ def dirty_snapshot(repo):
     return snap
 
 
+def head_commit(repo):
+    """The commit that repo has checked out; None with no commit and with no repository."""
+    code, out = common.run_quiet(['git', 'rev-parse', '--verify', '-q', 'HEAD'], cwd=repo)
+    return out if code == 0 and out else None
+
+
 def flow_baseline(flow):
     """The dirty files when the flow started, or None when unknown.
 
@@ -139,19 +145,22 @@ def staged_paths(folder, paths):
     return [p for p in out.split('\0') if p], None
 
 
-def session_changes(repo, baseline):
-    """What a move to a new worktree takes: {'move': [...], 'keep': [...]}.
+def session_changes(repo, baseline, leave=None):
+    """What a move to a new worktree takes: {'move': [...], 'keep': [...], 'left': {...}}.
 
     move: files changed or created since the flow started; they go to the worktree and this
     checkout gets them back as in HEAD. keep: files that had changes before the flow and changed
     again; they are copied, but stay here too, because the earlier changes are not the flow's.
     Files that only had changes before the flow are not touched, and RUNNER_DIRS never are.
+    leave: {file: flow} of the files that another open flow recorded (`otherflows.left`). left: the
+    ones that changed since the flow started. They stay here, and no copy goes.
     """
-    now_ = dirty_snapshot(repo)
-    names = without_runner(now_)
-    move = sorted(p for p in names if p not in baseline)
-    keep = sorted(p for p in names if p in baseline and baseline[p] != now_[p])
-    return {'move': move, 'keep': keep, 'state': now_}
+    now_, leave = dirty_snapshot(repo), leave or {}
+    changed = [p for p in without_runner(now_) if p not in baseline or baseline[p] != now_[p]]
+    names = [p for p in changed if p not in leave]
+    return {'move': sorted(p for p in names if p not in baseline),
+            'keep': sorted(p for p in names if p in baseline),
+            'left': {p: leave[p] for p in changed if p in leave}, 'state': now_}
 
 
 def worktrees(repo):

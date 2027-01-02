@@ -4,6 +4,7 @@ file, `done`, `flow stop` and the lost start.
 Every test makes its own temporary folder with its own Git repository and state folder. It starts
 no conductor: a flow is made in-process with `flows.start_flow`.
 """
+import contextlib
 import os
 from pathlib import Path
 import shutil
@@ -98,7 +99,7 @@ class StateMachine(SideCase):
         self.assertEqual(out['work']['kind'], 'none')
         self.assertEqual(out['route'], {'host': 'claude', 'model': None, 'effort': None, 'source': 'host-default'})
         self.assertEqual(out['result_file'], str(self.folder / 'side' / 's1' / 'result.txt'))
-        self.assertEqual(Path(out['brief_file']).read_text(encoding='utf-8'), BRIEF)
+        self.assertTrue(Path(out['brief_file']).read_text(encoding='utf-8').startswith(BRIEF))
         self.assertIn('change no file', out['checkout'])
         self.assertEqual(self.state_of('s1'), 'running')
         self.refused(side.show, self.flow, 's1', text='no result yet')
@@ -122,8 +123,8 @@ class StateMachine(SideCase):
         ids = [self.start()['id'] for _ in range(3)]
         self.assertEqual(ids, ['s1', 's2', 's3'])
         for sid in ids:
-            self.assertEqual(side.task_dir(self.flow, sid).joinpath('brief.md')
-                             .read_text(encoding='utf-8'), BRIEF)
+            self.assertTrue(side.task_dir(self.flow, sid).joinpath('brief.md')
+                            .read_text(encoding='utf-8').startswith(BRIEF))
         self.assertEqual([t['id'] for t in side.list_tasks(self.flow)], ids)
 
     def test_a_result_file_that_changed_a_moment_ago_keeps_the_task_running(self):
@@ -225,8 +226,9 @@ class Briefs(SideCase):
         self.assertIn('zebra-quartz', side.task_dir(self.flow, 's1').joinpath('brief.md')
                       .read_text(encoding='utf-8'))
         task = side.tasks_of(self.flow)['s1']
+        self.assertGreaterEqual(task['ran'], task['started'])
         self.assertEqual(set(task), {'id', 'state', 'work', 'route', 'started', 'ended', 'done',
-                                     'result_size', 'secret', 'checkout_state',
+                                     'ran', 'result_size', 'secret', 'checkout_state',
                                      'checkout_changed', 'cleaned', 'worktree_removed'})
 
 
@@ -442,6 +444,68 @@ class LostStart(SideCase):
         git(self.repo, 'branch', '-D', f'side/{self.flow}-s1')
         self.assertEqual(self.start(worktree=True)['id'], 's1')  # the id is free again
 
+    def test_a_task_that_done_closed_stays_when_its_work_place_fails(self):
+        def stop_done_then_fail(*args):
+            side.mark_stopped(self.flow)
+            side.done(self.flow, 's1')
+            raise OSError(28, 'no space')
+        with mock.patch.object(side.sideplace, 'make_worktree', stop_done_then_fail):
+            self.refused(self.start, worktree=True, text='cannot make the side task')
+        self.assertEqual(side.tasks_of(self.flow)['s1']['state'], 'done')
+        self.assertEqual(self.start()['id'], 's2')  # the id of a closed task is not used again
+
+    def test_a_rollback_keeps_the_brief_of_the_next_task_with_its_id(self):
+        real_edit = side.edit
+        other = []
+
+        @contextlib.contextmanager
+        def edit(flow):
+            with real_edit(flow) as tasks:
+                yield tasks
+            if not other and 's1' not in side.tasks_of(flow):
+                other.append(None)  # the lock is free: another chat starts a task now
+                other[0] = self.start()
+
+        def fail(*args):
+            raise OSError(28, 'no space')
+        with mock.patch.object(side, 'edit', edit), \
+                mock.patch.object(side.sideplace, 'make_worktree', fail):
+            self.refused(self.start, worktree=True, text='cannot make the side task')
+        self.assertEqual(other[0]['id'], 's1')
+        self.assertTrue(Path(other[0]['brief_file']).is_file())
+
+    def test_done_closes_nothing_when_the_task_that_it_read_is_rolled_back(self):
+        with self.kill_at_the_flip(), self.assertRaises(Killed):
+            self.start()
+        side.mark_stopped(self.flow)
+        real_get = side.get
+
+        def get_then_roll_back(flow, sid):
+            task = real_get(flow, sid)
+            side._roll_back(flow, sid)
+            return task
+        with mock.patch.object(side, 'get', get_then_roll_back):
+            self.refused(side.done, self.flow, 's1', text='no longer the task')
+        self.assertEqual(side.tasks_of(self.flow), {})
+
+    def test_done_leaves_the_next_task_with_the_id_of_a_rolled_back_task(self):
+        with self.kill_at_the_flip(), self.assertRaises(Killed):
+            self.start()
+        side.mark_stopped(self.flow)
+        final = self.tmp / 'final.txt'
+        final.write_text('the result of the old task', encoding='utf-8')
+        real_get = side.get
+
+        def get_then_reuse(flow, sid):
+            task = real_get(flow, sid)
+            side._roll_back(flow, sid)
+            self.assertEqual(self.start()['id'], sid)
+            return task
+        with mock.patch.object(side, 'get', get_then_reuse):
+            self.refused(side.done, self.flow, 's1', str(final), text='no longer the task')
+        self.assertEqual(side.tasks_of(self.flow)['s1']['state'], 'running')
+        self.assertFalse(side.result_path(self.flow, 's1').exists())
+
     def test_a_folder_that_cannot_be_made_is_an_error_and_a_rollback(self):
         real = common.atomic_write
 
@@ -476,6 +540,9 @@ class WorkPlaces(SideCase):
             'base_sha': git(self.repo, 'rev-parse', 'main'), 'branch': f'side/{self.flow}-s1'})
         self.assertTrue(place.is_dir())
         self.assertEqual(git(place, 'branch', '--show-current'), f'side/{self.flow}-s1')
+        # the team chat keeps the channel: the repository can be gone later
+        self.assertEqual(side.tasks_of(self.flow)['s1']['work']['channel'],
+                         str(common.git_common_dir(self.repo)))
 
     def test_a_task_with_no_place_makes_no_worktree_and_no_branch(self):
         before = (git(self.repo, 'worktree', 'list'), git(self.repo, 'branch', '--list'))

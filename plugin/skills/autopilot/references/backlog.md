@@ -56,7 +56,8 @@ started) stays clean. `AP backlog add --flow` decides by the place:
 | the base checkout of a SIMPLE flow that runs in it, after its run starts | the file is written there |
 
 `design start` and `run --new-worktree` write the pending items and their
-README lines into the new worktree, in their one commit. The publish of a run writes the
+README lines into the new worktree, in their one commit. When the README
+stays for another open flow, only the lines of this flow move. The publish of a run writes the
 pending items that are left. `design publish` does that for the items of
 an epic that are left. An
 item that is still pending at the end is in the report, with its folder.
@@ -67,8 +68,9 @@ folder of the command, as before.
 
 `docs/backlog/README.md` links every item under the heading of its
 `worth`: "Actionable", "Later" and "Not worth doing now". Each link line is
-`- [<title>](<file>) (<priority>).` The driver adds the line; it never
-changes the other text of the README. `AP layout --create` makes the
+`- [<title>](<file>) (<priority>).` The driver adds the line. It removes the
+line from a checkout when the item moves to a worktree and the README stays
+for the items of another flow. It never changes the other text of the README. `AP layout --create` makes the
 README skeleton.
 
 ## The Lifecycle

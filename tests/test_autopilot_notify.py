@@ -133,6 +133,111 @@ class SecretKeys(unittest.TestCase):
         self.assertEqual(ini.redact('claude_args', empty), empty)
 
 
+class LogSecrets(NotifyCase):
+    def test_both_config_files_count_and_a_plain_word_stays(self):
+        url = ('https://hooks.example.test/services/T0AB12CD'
+               '?format=markdown&source=ralphex&k=Ab12cd34')
+        self.write(self.glob, f'notify_webhook_urls = {url}\nnotify_smtp_password = short\n'
+                              f'claude_args = claude --api-key={API_KEY}\n')
+        self.write(self.local, f'notify_telegram_token = {TELEGRAM}\n')
+        found = notify.log_secrets([self.glob, self.local])
+        for value in (url, 'T0AB12CD', 'Ab12cd34', TELEGRAM, 'AAH-telegram-secret'):
+            with self.subTest(value=value):
+                self.assertIn(value, found)
+        for value in ('services', 'markdown', 'ralphex', 'short', API_KEY):
+            with self.subTest(value=value):
+                self.assertNotIn(value, found)
+
+    def test_no_config_and_an_unreadable_config_change_nothing(self):
+        self.glob.mkdir(parents=True)  # a folder, not a config file
+        found = notify.log_secrets([self.glob, self.local])
+        self.assertEqual(found, [])
+        text = f'Post "{HOOK}": timeout'
+        self.assertEqual(notify.LogFilter(found).feed(text), text)
+
+    def test_an_unreadable_config_keeps_the_secrets_of_the_other_one(self):
+        self.glob.mkdir(parents=True)  # a folder, not a config file
+        self.write(self.local, f'notify_telegram_token = {TELEGRAM}\n')
+        for paths in ([self.glob, self.local], [self.local, self.glob]):
+            with self.subTest(first=paths[0]):
+                self.assertIn(TELEGRAM, notify.log_secrets(paths))
+
+    def test_a_path_with_only_plain_or_short_parts_stays(self):
+        url = 'https://hooks.example.test/api/v1'
+        self.write(self.glob, f'notify_webhook_urls = {url}\n')
+        found = notify.log_secrets([self.glob])
+        self.assertEqual(found, [url])
+        text = f'GET /api/v1/users, then Post "{url}"'
+        self.assertEqual(notify.LogFilter(found).feed(text, final=True),
+                         'GET /api/v1/users, then Post "[hidden]"')
+
+    def test_a_plain_word_has_at_most_23_characters(self):
+        short, long = 'a' * 23, 'b' * 24
+        self.write(self.glob, f'notify_webhook_urls = https://h.example.test/{short}/{long}\n')
+        found = notify.log_secrets([self.glob])
+        self.assertNotIn(short, found)
+        self.assertIn(long, found)
+
+
+class LogFilterParts(unittest.TestCase):
+    DATA = {'notify_webhook_urls': HOOK, 'notify_telegram_token': TELEGRAM}
+    API = 'https://api.telegram.org/bot{}/sendMessage'
+    LINE = f'[WARN] Post "{HOOK}": refused\nPost "{API.format(TELEGRAM)}": refused\n'
+    CLEAN = f'[WARN] Post "[hidden]": refused\nPost "{API.format("[hidden]")}": refused\n'
+
+    def filter(self):
+        return notify.LogFilter(notify.secret_values(self.DATA, notify.log_words(self.DATA)))
+
+    def test_a_split_at_each_position_shows_no_part_of_a_secret(self):
+        for at in range(len(self.LINE) + 1):
+            with self.subTest(at=at):
+                stream = self.filter()
+                first = stream.feed(self.LINE[:at])
+                self.assertTrue(self.CLEAN.startswith(first), first)
+                self.assertEqual(first + stream.feed(self.LINE[at:], final=True), self.CLEAN)
+
+    def test_the_held_end_never_cuts_a_secret(self):
+        # the end of this secret can be the start of the same secret
+        stream = notify.LogFilter(['tok9Qtok9'])
+        out = stream.feed('url/tok9Qtok9')
+        self.assertEqual(out + stream.feed(' end', final=True), 'url/[hidden] end')
+
+    def test_one_character_at_a_time(self):
+        stream = self.filter()
+        out = ''.join(stream.feed(char) for char in self.LINE)
+        self.assertEqual(out + stream.feed('', final=True), self.CLEAN)
+
+    def test_each_form_is_hidden_in_any_letter_case(self):
+        for form in (urllib.parse.quote(HOOK, safe=''), urllib.parse.quote_plus(TELEGRAM),
+                     HOOK.replace('/', '\\/'), TELEGRAM.upper(),
+                     base64.b64encode(TELEGRAM.encode()).decode().rstrip('=')):
+            with self.subTest(form=form):
+                self.assertEqual(self.filter().feed(f'x {form} y', final=True), 'x [hidden] y')
+
+    def test_a_split_secret_in_another_letter_case_is_hidden(self):
+        line, clean = f'x {TELEGRAM.upper()} y', 'x [hidden] y'
+        for at in range(len(line) + 1):
+            with self.subTest(at=at):
+                stream = self.filter()
+                first = stream.feed(line[:at])
+                self.assertEqual(first + stream.feed(line[at:], final=True), clean)
+
+    def test_secrets_that_overlap_are_hidden_together(self):
+        stream = notify.LogFilter(['abcdefgh', 'efghijkl'])
+        self.assertEqual(stream.feed('x abcdefghijkl y', final=True), 'x [hidden] y')
+
+    def test_a_secret_that_starts_a_longer_one_waits_for_the_next_part(self):
+        stream = notify.LogFilter(['secret-one', 'secret-one-two'])
+        self.assertEqual(stream.feed('a secret-one'), 'a ')
+        self.assertEqual(stream.feed('-two.'), '[hidden].')
+
+    def test_a_prompt_passes_at_once_and_the_end_gives_the_held_text(self):
+        stream = self.filter()
+        self.assertEqual(stream.feed('Enter number (1-4): '), 'Enter number (1-4): ')
+        self.assertEqual(stream.feed('see http'), 'see ')
+        self.assertEqual(stream.feed('', final=True), 'http')
+
+
 class ConfigSet(NotifyCase):
     def test_a_repository_file_gets_no_secret_argument(self):
         code, out = self.ap('config-set', str(self.local), 'claude_args', '--value',

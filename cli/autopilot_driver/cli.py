@@ -4,8 +4,8 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductentry, decidecli, designsession, flowclean, flowdone, guide,
-    reportgroup, resources, runcmd, setupcli, setupcmd, sidecli, statustext, updates, waitcli)
+    buscli, busfacts, changecli, common, conductentry, decidecli, designsession, flowclean, flowdone,
+    guide, reportgroup, resources, runcmd, setupcli, setupcmd, sidecli, statustext, updates, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -14,7 +14,6 @@ from .templates import cmd_config_init, cmd_install_wrapper, CONFIG_DEST
 from .docsconfig import cmd_set_docs, cmd_upgrade_wrapper
 from .capabilities import cmd_catalog
 from .routing import HOSTS as ROUTE_HOSTS, TYPES as ROUTE_TYPES, cmd_route_agent, role_name
-from .place import cmd_place
 from .plancheck import cmd_check_plan, cmd_plan_rev
 from .sessions import cmd_list
 from .plancmd import cmd_plan, cmd_plan_review
@@ -67,7 +66,7 @@ def cmd_publish_flow(args):
 
 def build_parser(description=None):
     """The parser of every command; description is the help text of autopilot.py."""
-    p = argparse.ArgumentParser(prog='autopilot', description=description,
+    p = argparse.ArgumentParser(prog='autopilot', description=description, allow_abbrev=False,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--version', action='version',
                    version=f'autopilot {resources.cli_version() or "unknown"}',
@@ -87,6 +86,7 @@ def build_parser(description=None):
     changecli.add_parsers(sub)
     sidecli.add_parsers(sub)
     statustext.add_parser(sub)
+    buscli.add_parser(sub)
     s = sub.add_parser('plan')
     s.add_argument('--desc', help='what to plan (required unless --flow and --step)')
     s.add_argument('--max-restarts', type=int)
@@ -227,7 +227,7 @@ def build_parser(description=None):
     s.add_argument('--flow', help='the flow: lists the files a new worktree takes from here')
     s.add_argument('--branch', help='a run branch name the user asked for (wins over the convention)')
     s.add_argument('--summary', help='text for {summary} (default: the plan title)')
-    s.set_defaults(fn=cmd_place)
+    s.set_defaults(fn=runcmd.cmd_place)
     s = sub.add_parser('list')
     s.add_argument('--all', action='store_true')
     s.set_defaults(fn=cmd_list)
@@ -572,7 +572,7 @@ def build_parser(description=None):
     s = sub.add_parser('_report_end')
     s.add_argument('flow')
     s.set_defaults(fn=cmd_report_end)
-    s = sub.add_parser('_shim')
+    s = sub.add_parser('_shim')  # its text can be `--=x`: so `allow_abbrev` is False above
     s.add_argument('name')
     s.add_argument('sdir')
     s.add_argument('rest', nargs=argparse.REMAINDER)
@@ -590,8 +590,10 @@ def main(argv=None, description=None):
     if '--' in argv:
         i = argv.index('--')
         argv, cli_args = argv[:i], argv[i + 1:]
-    args = build_parser(description).parse_args(argv)
-    args.cli_args = cli_args
+    args = build_parser(description).parse_args(argv, argparse.Namespace(cli_args=cli_args))
     if args.cmd == '_shim':
         args.rest = args.rest + cli_args
-    args.fn(args)
+    try:
+        args.fn(args)
+    finally:  # also after an error: the command can have ended a story before it
+        busfacts.after(args)

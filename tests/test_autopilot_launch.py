@@ -434,6 +434,7 @@ class RunnerSurvives(unittest.TestCase):
         'quota.py': ['stop_tree'],            # the cheap call of `quota-probe` that timed out, never a runner
         'sleepguard.py': ['end_helper'],      # the sleep helper of the supervisor, never the runner
         'supervisor/core.py': [
+            'SupervisorCore.attempt',                # restart path: the output reader is lost
             'SupervisorCore.break_external_review',  # restart path: skip the external review
             'SupervisorCore.kill_child',             # the stop itself (os.killpg)
             'SupervisorCore.safe_point'],            # the stop-after-task point

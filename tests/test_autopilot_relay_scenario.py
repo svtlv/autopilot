@@ -15,9 +15,10 @@ remote. The runner, the models, `gh` and `ssh` are the fakes of test_autopilot_e
 test_autopilot_simple_scenario. The two flows share the runner (RUNNER) and the host. Both conductors
 write the same file of requests, so each `gh` waits for the other one (HOST).
 
-The SIMPLE flow starts while the epic waits for the answer to a plan draft. So the two run times overlap,
-and the SIMPLE flow ends first. It does not start before the epic left the checkout: `design start` also
-takes the plan of another flow along (docs/backlog/20261231-autopilot-parallel-flows-move-files.md).
+Both flows start in one checkout before a session writes a file, so each one sees the epic and the plan
+as new files. The epic waits for the answer to its start question and the SIMPLE flow for the answer to
+its implement question. Each order of the two answers has its test: a flow takes its own document only,
+and the document of the other flow stays in the checkout. The SIMPLE flow ends first in both.
 
 It starts real processes and makes real repositories, so the file is in INTEGRATION of
 scripts/run_tests.py.
@@ -36,10 +37,10 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, epicexplain, flowdone, flows, flowtext, simpleexplain, watchdog)
+    busstore, common, conductrec, epicexplain, flowdone, flows, flowtext, simpleexplain, watchdog)
 from test_autopilot_conductor_end_git import CHECKED_GH, lines  # noqa: E402
 import test_autopilot_epic_scenario as epic  # noqa: E402  (a module import: no test runs twice)
-from test_autopilot_flows import DRIVER, git  # noqa: E402
+from test_autopilot_flows import DESIGN, DRIVER, git  # noqa: E402
 import test_autopilot_simple_scenario as simple  # noqa: E402  (a module import: no test twice)
 from test_autopilot_steps import EPIC, request_tool  # noqa: E402
 
@@ -160,20 +161,19 @@ class Chat:
         self.case.fail(f'the flow {flow} did not ask {question!r}: {flows.flow_questions(flow)}')
 
 
-class TwoFlows(simple.ScenarioCase):
-    runner, wait_s = RUNNER, 300  # for one wait: a busy machine needs time for its processes
+class FlowsCase(simple.ScenarioCase):
+    """More than one flow in one repository, also at the same time, on a host that merges a request.
+    test_autopilot_bus_scenario uses it too."""
+
+    wait_s = 300  # for one wait: a busy machine needs time for its processes
 
     def setUp(self):
         super().setUp()
         base = Path(self.tmp.name)
         request_tool(base / 'bin', 'gh', HOST)
         self.env.update(FAKE_REMOTE=str(self.remote), FAKE_CI_CALLS=str(base / 'ci.jsonl'),
-                        AUTOPILOT_CI_POLL_S='0', FAKE_NO_QUESTION='1')
-        self.chat, self.pids = Chat(self), {}  # {flow: the pid of its conductor}
-
-    def begin(self, kind, task):
-        flow, self.pids[flow] = self.chat.start(kind, task)
-        return flow
+                        AUTOPILOT_CI_POLL_S='0')
+        self.pids = {}  # {flow: the pid of its conductor}
 
     def on(self, flow):
         """The helpers of the fixture read this flow now."""
@@ -195,17 +195,6 @@ class TwoFlows(simple.ScenarioCase):
         self.assertEqual((info['state'], info['result']), (flows.DONE, flowdone.COMPLETE))
         return (info['epic'] if info['kind'] == 'complex' else info['publish'])['pr']
 
-    def assert_shown(self, flow, question):
-        """The user got the full explanation, and then the question with its context."""
-        explained, line, form = self.chat.shown[flow, question][1].partition('\n\n---\n\nQuestion ')
-        self.assertTrue(line)
-        for part in EXPLAINED[question]:
-            with self.subTest(question=question, part=part):
-                self.assertIn(part, explained)
-        options = re.findall(r'^  \d\. .+\n     Effect: .+\.$', form, re.M)
-        self.assertEqual(len(options), len(re.findall(r'^  \d\. ', form, re.M)))
-        self.assertGreater(len(options), 1)
-
     def merge(self, *requests):
         """The owner merges these requests on the host, one after the other."""
         path, clone = Path(self.env['FAKE_PR_STATE']), Path(self.tmp.name) / 'owner'
@@ -219,32 +208,122 @@ class TwoFlows(simple.ScenarioCase):
         git(clone, 'push', '-q', 'origin', self.branch)
         path.write_text(json.dumps(rows), encoding='utf-8')
 
+
+class TwoFlows(FlowsCase):
+    runner = RUNNER
+
+    def setUp(self):
+        super().setUp()
+        self.env['FAKE_NO_QUESTION'] = '1'
+        self.chat = Chat(self)
+
+    def begin(self, kind, task):
+        flow, self.pids[flow] = self.chat.start(kind, task)
+        return flow
+
+    def assert_shown(self, flow, question):
+        """The user got the full explanation, and then the question with its context."""
+        explained, line, form = self.chat.shown[flow, question][1].partition('\n\n---\n\nQuestion ')
+        self.assertTrue(line)
+        for part in EXPLAINED[question]:
+            with self.subTest(question=question, part=part):
+                self.assertIn(part, explained)
+        options = re.findall(r'^  \d\. .+\n     Effect: .+\.$', form, re.M)
+        self.assertEqual(len(options), len(re.findall(r'^  \d\. ', form, re.M)))
+        self.assertGreater(len(options), 1)
+
     def started(self):
         """What started for the flows: the sessions, the conductors, the runners and the models."""
         return (sorted(path.name for path in (self.state / 'sessions').iterdir()),
                 [(rec['pid'], rec['restarts']) for rec in map(conductrec.read, self.pids)],
                 len(lines(self.runs_file)), len(lines(self.model_calls)))
 
+    def assert_bus(self, flow):
+        """The message bus holds the start, the stages and the merge of each story of the epic, with the
+        values of its step, and no story is live."""
+        steps = self.flow_json(flow)['steps']
+        self.assertEqual(sorted(steps), ['1', '2'])
+        for sid, step in steps.items():
+            start, *stages, end = [fact for fact in busstore.read()[0]
+                                   if fact['author'] == f'{flow}/{sid}']
+            self.assertEqual((start['fact'], start['stage'], {fact['fact'] for fact in stages}),
+                             ('start', 'worktree', {'stage'}))
+            self.assertEqual([fact['stage'] for fact in stages], ['plan', 'run', 'ran', 'ci', 'merge'])
+            self.assertEqual(
+                [end[name] for name in ('fact', 'result', 'branch', 'request', 'commit')],
+                ['end', 'merged', step['branch'], step['pr'], step['published_sha']])
+            self.assertTrue(all(end[name] for name in ('branch', 'request', 'commit')), end)
+            self.assertIn(f'src/story{sid}.py', end['files'])
+            self.assertNotIn(f'src/story{3 - int(sid)}.py', end['files'])  # of the other story
+        self.assertEqual(busstore.live(), [])
+
+    def documents(self):
+        """The epic and the plan of the SIMPLE flow that are in the checkout now."""
+        return [name for name in (DESIGN, simple.PLAN_REL) if (self.repo / name).exists()]
+
+    def both_wait(self):
+        """(the epic flow, the SIMPLE flow): each one waits for the answer that moves its document out
+        of the checkout. Both started before a session wrote a file."""
+        big, small = self.begin('complex', epic.TASK), self.begin('simple', simple.TASK)
+        self.assertEqual(self.documents(), [])  # a session writes after the user accepted its draft
+        for flow, question in ((big, START), (small, IMPLEMENT)):
+            self.chat.watch(flow, question)
+            self.assert_shown(flow, question)
+        self.assertEqual(self.documents(), [DESIGN, simple.PLAN_REL])
+        # the explanation and the question list the files that move: the epic is only a reason why a
+        # branch in this checkout is not possible
+        moves = re.findall(r'Files that move to the new worktree: (.+?)\.\s',
+                           self.chat.shown[small, IMPLEMENT][1])
+        self.assertEqual(moves, [f'`{simple.PLAN_REL}`'] * 2)
+        return big, small
+
+    def implement(self, flow):
+        """The user takes a new worktree; the request of the SIMPLE flow at its end."""
+        [place] = re.findall(r'^  (\d)\. Implement in a new worktree',
+                             self.chat.shown[flow, IMPLEMENT][1], re.M)
+        self.chat.reply(flow, IMPLEMENT, place)
+        return self.finished(flow)
+
+    def accept_plans(self, flow):
+        """The user accepts the plan of story 1, which waits, and then the plan of story 2; the request
+        of the epic at its end."""
+        self.chat.reply(flow, PLAN_DRAFT, 'accept')
+        self.chat.watch(flow, PLAN_DRAFT)
+        self.chat.reply(flow, PLAN_DRAFT, 'accept')
+        return self.finished(flow)
+
+    def assert_apart(self):
+        """No document is left in the checkout, and each branch has the document of its flow only."""
+        self.assertEqual(self.documents(), [])
+        for branch, own, other in ((EPIC, DESIGN, simple.PLAN_REL),
+                                   (simple.BRANCH, simple.PLAN_REL, DESIGN)):
+            with self.subTest(branch=branch):
+                files = {Path(name).name for name in git(
+                    self.remote, 'diff', '--name-only', f'{self.branch}...{branch}').splitlines()}
+                self.assertIn(Path(own).name, files)
+                self.assertNotIn(Path(other).name, files)
+
+    def test_the_answer_to_the_implement_question_comes_first(self):
+        big, small = self.both_wait()
+        self.implement(small)
+        self.assertEqual(self.documents(), [DESIGN])
+        self.assertEqual(self.flow_json(big)['state'], 'active')
+        self.chat.reply(big, START, 'yes')
+        self.chat.watch(big, PLAN_DRAFT)
+        self.accept_plans(big)
+        self.assert_apart()
+
     def test_the_chat_relays_two_flows_and_the_owner_merges_their_requests(self):
         chat = self.chat
-        big = self.begin('complex', epic.TASK)
-        chat.watch(big, START)
-        self.assert_shown(big, START)
+        big, small = self.both_wait()
         chat.reply(big, START, 'yes')
         chat.watch(big, PLAN_DRAFT)  # the user leaves the plan of story 1 open
-
-        small = self.begin('simple', simple.TASK)
-        chat.watch(small, IMPLEMENT)
-        self.assert_shown(small, IMPLEMENT)
-        [place] = re.findall(r'^  (\d)\. Implement in a new worktree', chat.shown[small, IMPLEMENT][1], re.M)
-        chat.reply(small, IMPLEMENT, place)
-        small_pr = self.finished(small)
+        self.assertEqual(self.documents(), [simple.PLAN_REL])
+        small_pr = self.implement(small)
         self.assertEqual(self.flow_json(big)['state'], 'active')
-
-        chat.reply(big, PLAN_DRAFT, 'accept')
-        chat.watch(big, PLAN_DRAFT)  # of story 2
-        chat.reply(big, PLAN_DRAFT, 'accept')
-        big_pr = self.finished(big)
+        big_pr = self.accept_plans(big)
+        self.assert_apart()
+        self.assert_bus(big)
         for (flow, question), (_, text) in chat.shown.items():
             with self.subTest(flow=flow, question=question):
                 self.assertRegex(text, r'(?m)^What happened: .+\.\nWhy now: .+\.$')

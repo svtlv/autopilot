@@ -91,7 +91,10 @@ pending.
 The first `design start` of the conductor moves the files that the flow
 changed there to the epic branch, and the base checkout gets them back as
 committed. The flow log has one note with its `kept` and `stayed` files:
-tell the user their names. Do not copy, commit or delete them by hand.
+tell the user their names. With CLI 1.5.0 or newer, a `stayed` file can
+belong to another open flow, and the note names that flow: tell the user
+this too. The start of a run in a new worktree writes the same kind of
+note. Do not copy, commit or delete these files by hand.
 
 ## Safety
 
@@ -402,9 +405,12 @@ repository and outside the state folder. It holds:
 1. Run `AP side start --flow <flow> --brief-file <file> --host <claude|codex>`
    with the work place option. `--host` is required: it takes only `claude` or
    `codex`. Pass the host that this chat runs on. The output holds the `id`,
-   the work place and the route.
-2. Start the subagent in the background, with the brief file, the result
-   path and the work place that `start` printed. Pass the model of the route, and the effort when the host takes it
+   the work place, the route and the `brief_file`.
+2. Start the subagent in the background, with the `brief_file`, the result
+   path and the work place that `start` printed. The subagent reads this
+   `brief_file`, not the temporary brief of the chat: with CLI 1.5.0 or newer,
+   the driver added the team chat rules to it ("The Team Chat of a Side Task"
+   in `driver.md`). Pass the model of the route, and the effort when the host takes it
    ("Side Work" in `hosts.md`). A `null` model or effort, or the source
    `host-default`, means pass nothing for it.
 3. Run `AP flow next --flow <flow>` again. The watch never stops for a side

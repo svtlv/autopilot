@@ -20,7 +20,7 @@ CODEX_MANIFEST = 'plugin/.codex-plugin/plugin.json'
 HOOKS = 'plugin/hooks/hooks.json'
 RANGE = 'plugin/scripts/cli-versions.json'
 SMALL_TREE = (CLAUDE_REGISTRY, CODEX_REGISTRY, CLAUDE_MANIFEST, CODEX_MANIFEST, HOOKS,
-              'plugin/hooks/hook.sh', RANGE)
+              'plugin/hooks/hook.sh', 'plugin/hooks/bus.sh', RANGE)
 COMMAND = {'type': 'command', 'command': 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/hook.sh" prompt'}
 
 
@@ -63,7 +63,7 @@ def set_hooks(value):
 
 def set_both_events(groups):
     """Give the required events the same groups, so a test reaches the check of the group."""
-    return set_hooks({'UserPromptSubmit': groups, 'Stop': groups, 'SessionStart': groups})
+    return set_hooks({name: groups for name in validate_plugins.HOOK_EVENTS})
 
 
 def add_to_entry(**fields):
@@ -157,8 +157,13 @@ BROKEN = (
     ('the session-start event is missing', set_hooks({
         'UserPromptSubmit': [{'hooks': [COMMAND]}], 'Stop': [{'hooks': [COMMAND]}]}),
      'event SessionStart is missing'),
+    ('the event after a tool call is missing', set_hooks({
+        'UserPromptSubmit': [{'hooks': [COMMAND]}], 'Stop': [{'hooks': [COMMAND]}],
+        'SessionStart': [{'hooks': [COMMAND]}]}),
+     'event PostToolUse is missing'),
     ('a required hook event has no command', set_hooks({
-        'UserPromptSubmit': [{'hooks': [COMMAND]}], 'Stop': [], 'SessionStart': [{'hooks': [COMMAND]}]}),
+        'UserPromptSubmit': [{'hooks': [COMMAND]}], 'Stop': [], 'SessionStart': [{'hooks': [COMMAND]}],
+        'PostToolUse': [{'hooks': [COMMAND]}]}),
      'event Stop has no hook command'),
     ('the Codex policy is not an object',
      lambda tree: edit(tree, CODEX_REGISTRY, lambda d: d['plugins'][0].update(policy='AVAILABLE')),
@@ -167,7 +172,7 @@ BROKEN = (
      'description is missing or empty'),
     ('a skill has no closing front matter line', set_skill_text('---\nname: autopilot-run\ndescription: Text\n'),
      'no closing ---'),
-    ('an event is not a list', set_hooks({'UserPromptSubmit': {}, 'Stop': {}, 'SessionStart': {}}), 'not a list'),
+    ('an event is not a list', set_hooks({name: {} for name in validate_plugins.HOOK_EVENTS}), 'not a list'),
     ('a hook group has no hooks list', set_both_events([{}]), 'no hooks list'),
     ('a hook has no command', set_both_events([{'hooks': [{'type': 'command'}]}]),
      'not a command'),

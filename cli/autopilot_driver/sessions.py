@@ -11,8 +11,8 @@ import time
 from pathlib import Path
 
 from . import (
-    account, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog, resumematch,
-    retry, uncommitted)
+    account, busshim, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog,
+    resumematch, retry, uncommitted)
 from .common import (
     die, emit, log_decision, now, read_dict, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
@@ -25,7 +25,7 @@ from .events import DESIGN_MODES
 from .ini import redact
 from .worktree import dirty_snapshot
 from .wake import host_session_id, own_tab
-from .layout import ensure_safety_rules, lacks_safety_rules, repo_relative
+from .layout import ensure_chat_rules, ensure_safety_rules, lacks_safety_rules, repo_relative
 from .flows import FlowError, launch_problem, load_flow, session_owner
 from .gitlock import story_launch
 from .sessionlaunch import launch_supervisor, register_lock
@@ -40,6 +40,7 @@ ENDED = ('done', 'failed', 'stopped')  # the statuses of a session that ended
 NO_REVIEW = '--external-review-tool=none'  # the runner flag that skips the external code review
 REVIEW_ONLY = '--review'  # the runner flag that skips the tasks and keeps the plan in place
 SKIPPED_REVIEW = 'skipped the external code review for this run'
+RUNNER_SHIMS = ('fzf', 'autopilot-editor')  # the shims that the runner itself starts
 
 
 def session_lost(st):
@@ -136,12 +137,21 @@ def require_setup(flow, cli_args):
         gate.require_ready(repo, cli_args)
 
 
-def write_shims(sdir, bindir):
+def shim_files(outbox=None):
+    """The names of the files that `write_shims` makes."""
+    suffix = '.cmd' if common.WINDOWS else ''
+    return [name + suffix for name in RUNNER_SHIMS] + (busshim.file_names() if outbox else [])
+
+
+def write_shims(sdir, bindir, outbox=None):
     """The fzf and editor shims of a runner, in bindir. Each one holds the session folder in
-    its own text, so the runner environment never names it."""
+    its own text, so the runner environment never names it. outbox: the outbox folder of the run, for
+    the command `autopilot-bus` of its agents. That shim holds this folder and no session path."""
     bindir = common.make_dirs(bindir)
     py, me = sys.executable, str(SCRIPT)
-    for name in ('fzf', 'autopilot-editor'):
+    if outbox:
+        busshim.write(bindir, outbox)
+    for name in RUNNER_SHIMS:
         if common.WINDOWS:
             common.write_text_atomic(bindir / f'{name}.cmd',
                                      f'@echo off\r\n@"{py}" -X utf8 "{me}" _shim {name} '
@@ -492,13 +502,17 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
     if review_only and review_native is False:
         die(f"{Path(cli).name} has no --plan-review (it needs v1.7.0-windows.4 or newer): "
             'upgrade it with `autopilot tools`')
-    # also a resume: a plan of an earlier run gets the rules now
+    # also a resume: a plan of an earlier run gets the safety rules now
     if kind == 'run':
-        plan = Path(repo) / target
+        plan, root = Path(repo) / target, repo if (extra or {}).get('step') is not None else None
         if source and resumematch.note_rules(source, lacks_safety_rules(plan)):
             decisions.append(resumematch.RULES_DECISION)
         try:  # a story run stays in its worktree: a saved path may have changed to a link
-            ensure_safety_rules(plan, repo if (extra or {}).get('step') is not None else None)
+            ensure_safety_rules(plan, root)
+            # a new run only: the runner continues an earlier run only with the same plan
+            if not source and not resumematch.session_before(list_sessions(repo), kind, repo, target,
+                                                             mode):
+                ensure_chat_rules(plan, root)
         except ValueError:
             die(f'the plan {target} is not inside the worktree {repo}')
     _, start_branch = common.run_quiet(['git', 'branch', '--show-current'], cwd=repo)

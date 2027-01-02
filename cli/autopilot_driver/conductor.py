@@ -53,6 +53,7 @@ Rules:
 - The answer `Keep the flow paused` to the question of a stopped run calls `pause`. A `pausing` flow
   ends the process too, with the record as it is, and `flowcmd.settle_stop` makes it `paused`.
 - Each active pass looks at the report model first (`reportmodel.watch`), but not in the end pass.
+- After each pass, `busfacts.sync` posts what changed to the message bus. A bus fault stops nothing.
 - A process of the end pass (`endpass`, `--by end-pass`) has the field `given_up` from its start, so
   each pass does the end of the flow only. After a requeue, the same process goes on as the conductor.
 - The questions of the design stage recommend the option that goes on. A timer takes it one time for
@@ -60,7 +61,7 @@ Rules:
   design stage then has no result, and the flow ends `done`, `incomplete` (`conductgiveup`). A text
   prompt of the design session that nobody answered ends the same way.
 
-Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
+Layer: it imports `askdeadline`, `busfacts`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
 `conductheal`, `conductlaunch`, `conductlease`, `conductprompt`, `conductrec`, `conductreview`,
 `conductsimple`, `conductstop`, `conductstory`, `decide`, `designsession`, `epicexplain`, `flowcmd`,
 `flowdone`, `flowend`, `flowresume`, `flows`, `guard`, `qnudge`, `questions`, `reportmodel`, `retry`,
@@ -73,10 +74,11 @@ import sys
 import time
 
 from . import (
-    askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlaunch,
-    conductlease, conductprompt, conductrec, conductreview, conductsimple, conductstop, conductstory,
-    decide, designsession, epicexplain, flowcmd, flowdone, flowend, flowresume, flows, guard, qnudge,
-    questions, reportmodel, retry, simpleend, simplestory, watchdogjob)
+    askdeadline, busfacts, changeapply, common, conductanswer, conductgiveup, conductheal,
+    conductlaunch, conductlease, conductprompt, conductrec, conductreview, conductsimple,
+    conductstop, conductstory, decide, designsession, epicexplain, flowcmd, flowdone, flowend,
+    flowresume, flows, guard, qnudge, questions, reportmodel, retry, simpleend, simplestory,
+    watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -195,6 +197,7 @@ class Conductor:
         try:
             while True:
                 out = self.step()
+                busfacts.sync(self.flow)  # what this pass changed, also the end of a story
                 if out is not None:
                     return out
                 time.sleep(POLL_S)

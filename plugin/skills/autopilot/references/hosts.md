@@ -44,6 +44,7 @@ a nested `claude` or `codex` never believes it runs inside the host.
 | Scheduled prompts (Claude Code: `CronCreate`, and `CronDelete` to end one) | The wake-up of a limited flow ("Waking a Limited Chat"). Also the optional chat wake cron when the tab cannot be typed into: it wakes an idle chat (`control.md`) | Typed wake line, notification |
 | User job manager of the system (launchd, `systemd --user`, Task Scheduler) | Keeps the watchdog alive, which restarts a lost supervisor with no chat and no tool of the host, the same in every host (`control.md`). It starts the watchdog again after a kill and at the login | A detached watchdog process: no restart after a kill and no start at the login |
 | Plugin hooks (`UserPromptSubmit`, `Stop`, `SessionStart`: Claude Code, Codex after trust) | Tell a chat about unwatched runs; keep the owner chat watching | `AP watch-status` at the start of any autopilot skill |
+| Plugin hook `PostToolUse` (Claude Code, Codex after trust) | Shows a new team chat message to an agent of a run during a task ("The Hook of the Plugin" in `driver.md`). It is not for the chat | The agent runs `autopilot-bus read` |
 | Chat id in the environment (Claude Code: `CLAUDE_CODE_SESSION_ID`; Codex: `CODEX_THREAD_ID`) | Tells the owner chat from another chat; the hooks and `flow next` then see a change of its account | A flow or session with no owner counts every `flow next` and `next` call as its chat. With no hooks, the account check is the start of the next `flow next` or `next` ("Check the Account First" in `limits.md`). To continue the work of a chat with an id in a host without one, log in to the new account, then run `AP stop <session>` and `AP resume <session>` |
 | Loading an Autopilot skill by name (Claude Code: the Skill tool, Codex: `$name`) | Setup and other steps that call an Autopilot skill | Follow the linked instructions for that skill |
 | Selecting an external skill from a plain-language request | Reports and other external tasks | Follow the applicable Autopilot reference |
@@ -65,6 +66,11 @@ A side task is work of the user that is not a step of the flow and not a change
 of a plan ("Side Work" in `orchestrator.md`). The chat starts it with
 `AP side start`, runs it in a background subagent and goes on with
 `AP flow next`. The conductor of the flow still starts no subagent.
+
+`side start` prints `brief_file`: the brief that the driver stored for the task.
+With CLI 1.5.0 or newer, this file ends with the team chat rules and the full
+path of the `autopilot-bus` command of the task. So on each host, the subagent
+reads this file, not the temporary brief that the chat wrote.
 
 | Host | Start | End signal | Fallback |
 |---|---|---|---|
@@ -349,6 +355,7 @@ To give a host more than that, add these parts. Change no other code:
 | The tools of the host | The tables of this file, each with its fallback | The chat uses these tools |
 | The form of its commands | "Naming the Commands" | Next steps that the user can type |
 | The hooks, when the host has them | Its plugin files: call `hooks/hook.sh prompt`, `hook.sh stop` and `hook.sh session-start` with JSON on stdin (`session_id`, `cwd`). The script runs `autopilot hook <event>` through the finder | The chat hears about unwatched work |
+| The hook after a tool call, when the host is also an executor | Its plugin files: call `hooks/bus.sh` with the hook input as JSON on stdin and the environment of the agent. Add the name of the host in `plugin/scripts/bus_hook.py` and in `HOSTS` and `ADVICE` of `cli/autopilot_driver/bushook.py`: now each input with no `turn_id` counts as `claude` | An agent sees a team chat message during a task |
 
 One row has these fields. Only the first two are necessary:
 

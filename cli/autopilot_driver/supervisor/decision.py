@@ -3,7 +3,8 @@
 A session of kind `decide` or `report` (decidelaunch) runs no ralphex runner. `SupervisorCore.run`
 gives it to `run_model`: one attempt of a headless `claude -p` or `codex exec`, with no restart loop
 and no prompt scan. While the model runs, the supervisor reads the inbox (a stop, an account switch)
-and runs the loss checks, and it stops the model after `timeout_s` of the meta.
+and runs the loss checks, and it stops the model after `timeout_s` of the meta. A decision model can
+change files of its story, so the supervisor also runs the overlap check (progress.py).
 
     exit code 0     done
     other end       failed, with fixed error text: `exit code N`, `timeout`, `start failed` or
@@ -61,12 +62,17 @@ class DecisionMixin:
 
     def decide_env(self):
         """The environment of the model: no host session variable and no session of this
-        supervisor, with the real state folder."""
+        supervisor, with the real state folder and the team chat. A problem of the chat gives a
+        line in the log, and the model starts with no bus."""
         env = hostenv.clean_env()
         env['AUTOPILOT_STATE_DIR'] = str(common.state_root())
         env.pop('AUTOPILOT_SESSION', None)
         env.update(NO_COLOR='1', PYTHONUTF8='1', AUTOPILOT_PYTHON=sys.executable)
         env[hostenv.DECISION_ENV] = '1'
+        try:
+            self.add_chat(env)
+        except OSError as exc:
+            self.bus_fault(exc)
         return env
 
     def run_decide(self):
@@ -135,11 +141,13 @@ class DecisionMixin:
                 timed_out = True
                 self.kill_child()
                 break
+            self.check_overlap()
             time.sleep(0.2)
         self.kill_child()  # a loss, a stop or a switch: the model must not run on
         rc = self.proc.poll()
         if self.check_loss(force=True, ended=rc == 0):
             return None  # survive reported the loss
+        self.check_overlap(force=True)  # before the end status: then the conductor goes on
         self.state['exit_code'] = rc
         if self.stop_requested:
             return self.end_decision('stopped', None)
