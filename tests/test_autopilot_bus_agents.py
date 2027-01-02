@@ -244,14 +244,15 @@ class ThreeAgents(Records):
         for place in (story, Path(task['work']['path'])):
             (place / 'common.py').write_text('x = 1\n', encoding='utf-8')
 
-    def side_bus(self, *args):
-        """What the side task gets when it runs the command with the shim path of its brief."""
+    def side_bus(self, *args, text=''):
+        """What the side task gets when it runs the command with the shim path of its brief. text: on
+        standard input, because the `.cmd` shim refuses a text argument."""
         if os.name == 'nt':
             command = [re.search(r'cmd: `"([^"]+)" read`', self.brief)[1]]
         else:
             command = shlex.split(re.search(r'in each call: `(.+) read`\.', self.brief)[1])
         done = subprocess.run([*command, *args], cwd=self.dir, env=child_env(self.state),
-                              capture_output=True, text=True, encoding='utf-8', timeout=60)
+                              input=text, capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
 
@@ -272,7 +273,7 @@ class ThreeAgents(Records):
         runs = [self.supervise('1', 'run', 'model', 'side'),
                 self.supervise('2', 'model', 'run', 'side', kind='decide', step=None, story=None,
                                budget_story='2', decision=f'{FLOW}.d1', timeout_s=90)]
-        self.assertIn('Posted.', self.side_bus('say', 'hello from the side'))
+        self.assertIn('Posted.', self.side_bus('say', text='hello from the side'))
         read, end = self.side_bus('read'), time.monotonic() + 60
         while time.monotonic() < end and not all(
                 f'hello from the {role}' in read for role in ('run', 'model')):
@@ -298,9 +299,12 @@ class Case(Records):
         super().setUp()
         self.t = START_T
         self.sup = self.supervisor('1')
-        # no bus thread: the test makes each pass
-        thread = mock.patch.object(busmodule.threading, 'Thread')
-        thread.start().return_value.is_alive.return_value = False
+        # no bus thread: the test makes each pass. Only the name of this module changes: on Windows,
+        # `subprocess` needs the real `threading.Thread` for its pipes
+        threads = SimpleNamespace(Thread=mock.Mock(), Event=busmodule.threading.Event)
+        threads.Thread.return_value.is_alive.return_value = False
+        thread = mock.patch.object(busmodule, 'threading', threads)
+        thread.start()
         self.addCleanup(thread.stop)
         clock = mock.patch.object(common, 'now', lambda: self.t)
         clock.start()

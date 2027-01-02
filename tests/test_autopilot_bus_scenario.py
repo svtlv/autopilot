@@ -148,13 +148,14 @@ class GoodBus(BusCase):
                                                 path.read_bytes() if path.is_file() else None)
                 for path in [folder, *folder.rglob('*')]}
 
-    def bus(self, task, *args):
+    def bus(self, task, *args, text=''):
         """What the subagent of a side task gets from its command: the shim of its brief, from
-        another folder and with no state variable."""
+        another folder and with no state variable. text: on standard input, because the `.cmd` shim
+        refuses a text argument."""
         shim = Path(task['brief_file']).parent / side.BIN / busshim.file_names()[-1]
         env = {name: value for name, value in self.env.items() if name != 'AUTOPILOT_STATE_DIR'}
-        res = subprocess.run([str(shim), *args], cwd=self.tmp.name, env=env, capture_output=True,
-                             text=True, encoding='utf-8', timeout=60)
+        res = subprocess.run([str(shim), *args], cwd=self.tmp.name, env=env, input=text,
+                             capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual((res.returncode, res.stderr), (0, ''), res.stdout)
         return res.stdout
 
@@ -168,7 +169,7 @@ class GoodBus(BusCase):
         address = f'{flow}/{task["id"]}'
         self.assertIn('## Team chat rules', Path(task['brief_file']).read_text(encoding='utf-8'))
         self.assertIn(address, self.who())
-        self.assertIn('Posted.', self.bus(task, 'say', 'I read the logs'))
+        self.assertIn('Posted.', self.bus(task, 'say', text='I read the logs'))
         self.assertEqual([parts[2:] for parts in self.messages('--from', address, '--kind',
                                                                'message')],
                          [[address, 'message', 'I read the logs']])

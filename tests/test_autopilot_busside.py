@@ -66,7 +66,7 @@ class Start(BusSideCase):
         folder = side.task_dir(self.flow, 's1')
         text = self.shim('s1').read_text(encoding='utf-8')
         self.assertIn(busshim.SIDE, text)
-        self.assertIn(folder.as_posix() if os.name == 'nt' else str(folder), text)
+        self.assertIn(str(folder), text)  # on Windows, this is the `.cmd` file
         self.assertNotIn('sessions', text)
         self.assertNotIn(str(busstore.folder()), text)
         command = str(folder / side.BIN / busshim.NAME)
